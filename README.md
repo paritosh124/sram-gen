@@ -1,6 +1,6 @@
 # sram-gen
 
-SRAM macro generator for open PDKs, first target sky130. Work in progress: today it builds and checks a bitcell array. There is no periphery yet, and nothing here has been verified on silicon.
+SRAM macro generator for open PDKs, first target sky130. Work in progress: it builds and checks a bitcell array, and each circuit around it: precharge, column mux, sense amplifier, write driver, wordline driver, decoders, control and flip-flops. Array, column circuits and wordline drivers are joined into one layout. Decoders, control and flip-flops are not wired to it yet, so this is not a finished memory. Nothing here has been verified on silicon.
 
 ## Run it
 
@@ -14,7 +14,21 @@ docker run --rm -v "$PWD:/work" -w /work --user root -e PDK=sky130A "$(cat env/i
 
 `build/` then holds the layout (`array_4x4.gds`), its picture (`.png`), the schematic (`.spice`) and the DRC, LVS and simulation files. The command exits with 0 only if every check passed: no DRC violation beyond the known ones inside unmodified foundry cells (listed in `tech/sky130_bitcell.yaml`), an LVS match, and the right data read back at the nominal corner. The other corners are covered by the tests. `--no-sim` leaves out the simulation, for arrays too large for it.
 
-Without a local container, open a run on the Actions tab and download its `array` artifact.
+Without a local container, open a run on the Actions tab and download its artifacts: `array`, and `circuits-and-layouts` for the circuits around it.
+
+## Look at the results
+
+`python3 -m sramgen.view --help` writes every circuit. The `circuits-and-layouts` artifact holds its output.
+
+| To see | Open | With |
+|---|---|---|
+| A layout | `layout/*.png` | Any picture viewer |
+| A layout, with layers and zoom | `layout/*.gds`, then File > Load Layer Properties > `layers.lyp` | KLayout |
+| The transistors of a circuit | `circuit/*.png`, or the netlist `circuit/*.spice` | Any picture viewer, a text editor |
+| Waveforms of the array | `waves.png` in the `array` artifact | Any picture viewer |
+| Waveforms, with zoom | `sim/waves.raw` in the `array` artifact, then `plot v(bl_0) v(br_0)` | ngspice |
+
+ngspice simulates netlists and plots waveforms. It does not draw schematics.
 
 Run the tests in the same container with `pytest`.
 
@@ -30,4 +44,4 @@ Run the tests in the same container with `pytest`.
 The foundry cells are not part of this repository. They come from the SkyWater `sky130_fd_bd_sram` library under the Apache License 2.0, and so do the copies of them inside a built layout. The precheck rules come from `chipfoundry/cf-precheck` under the GNU GPLv3.
 
 - [Design](docs/superpowers/specs/2026-12-26-sram-generator-design.md)
-- [Plan](docs/superpowers/plans/2026-12-26-sram-gen-m0-m1.md)
+- Plans: [array](docs/superpowers/plans/2026-12-26-sram-gen-m0-m1.md), [circuits around it](docs/superpowers/plans/2026-12-26-sram-gen-m2.md)
