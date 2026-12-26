@@ -114,8 +114,9 @@ def control(delay_length: float) -> Block:
         Gate(("access_n",), "access", 1),
         Gate(("access", "pre_b"), "wl_n"),
         *_buffer("wl_n", "wl_en", 4),
-        *(Gate((a,), z, 1, delay_length) for a, z in zip(("wl_n", "h1", "h2", "h3"), ("h1", "h2", "h3", "h4"))),
-        *_buffer("h4", "h5", 1, 1), Gate(("h5",), "h6", 1), Gate(("h6",), "held_n", 1),
+        # long enough for the last wordline to fall, through predecoder, gate and driver
+        *(Gate((a,), z, 1, delay_length) for a, z in zip(("wl_n", *(f"h{i}" for i in range(1, 8))),
+                                                         (*(f"h{i}" for i in range(1, 8)), "held_n"))),
         Gate(("we",), "read", 1),
         Gate(("wl_en", "we"), "we_1_n"), *_buffer("we_1_n", "we_b", 3, 10),
         Gate(("rbl",), "swung", 1),

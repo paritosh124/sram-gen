@@ -18,8 +18,9 @@ PERIOD = 20  # ns, the 50 MHz of the design
 REPLICA_CELLS = 4
 # fF for 64 x 128, estimated: about 1.7 per um of gate width and 0.2 per um of wire
 LOADS = {"pre_b": 900, "we_b": 330, "se": 390, "low_0": 60, "wl": 200}
-POINTS = [("tt", 27, 1.8), ("ss", 100, 1.62), ("ss", -40, 1.62), ("fs", 100, 1.62), ("sf", -40, 1.62), ("ff", -40, 1.98),
-          ("ff", 100, 1.98)]
+# Corner points, and the clock to output delay in ns that a flip-flop may have there. tests/test_flop.py checks it.
+FLOP_NS = {("tt", 27, 1.8): 0.42, ("ss", 100, 1.62): 0.8, ("ss", -40, 1.62): 0.9, ("fs", 100, 1.62): 0.6,
+           ("sf", -40, 1.62): 0.75, ("ff", -40, 1.98): 0.27, ("ff", 100, 1.98): 0.32}
 
 
 def evaluate(block, values: dict) -> dict:
@@ -91,11 +92,19 @@ def test_a_wider_gate_fails_lvs(tmp_path):
     assert not run_lvs(gds, "control", spice, TECH, tmp_path / "lvs").match
 
 
-@pytest.mark.parametrize("corner,temp,vdd", POINTS)
-def test_an_access_keeps_its_order(corner, temp, vdd, tmp_path):
+def access(tmp_path, flop_ns, *point):
     parts = [(build(name, tmp_path)[0], name) for name in ("control", "row_low")]
-    m = access_timing(CELL, TECH, *parts, ("a0", "a1", "a2"), "low_0", LOADS, REPLICA_CELLS, PERIOD, tmp_path / "sim",
-                      corner, temp, vdd)
+    return access_timing(CELL, TECH, *parts, ("a0", "a1", "a2"), "low_0", LOADS, REPLICA_CELLS, PERIOD, flop_ns,
+                         tmp_path / "sim", *point)
+
+
+def test_a_late_flip_flop_is_noticed(tmp_path):
+    assert access(tmp_path, 3, "tt", 27, 1.8)["idle"] > 0.9  # the wordline still rises for the access before
+
+
+@pytest.mark.parametrize("corner,temp,vdd", FLOP_NS)
+def test_an_access_keeps_its_order(corner, temp, vdd, tmp_path):
+    m = access(tmp_path, FLOP_NS[corner, temp, vdd], corner, temp, vdd)
     print(f"control and predecoder extracted, rest schematic, {corner} {temp}C {vdd}V: "
           + ", ".join(f"{k} {v:.3f}" for k, v in m.items()))
     assert m["off_before_on"] > 0 and m["on_after_off"] > 0

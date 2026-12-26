@@ -11,13 +11,13 @@ from .verify.common import make_dir
 from .verify.lvs import extract, subcircuit_ports
 
 CYCLES = (("read", 1, 0), ("idle", 0, 0), ("write", 1, 1), ("read_again", 1, 0))  # name, cs, we
-FLOP_NS = 0.6  # after the clock edge the inputs of the control block still change, like flip-flop outputs at the slow corner
 
 
 def access_timing(b, t, control: tuple, predecoder: tuple, address: tuple, line: str, loads: dict, replica_cells: int,
-                  period: float, workdir, corner, temp, vdd) -> dict:
+                  period: float, flop_ns: float, workdir, corner, temp, vdd) -> dict:
     """Run CYCLES with the clock high for half of each. `control` and `predecoder` are (gds, name); `address` holds the
-    address pins of the predecoder, all low, and `line` is the output that then rises. `loads` maps nets to fF.
+    address pins of the predecoder, all low, and `line` is the output that then rises. `loads` maps nets to fF. `cs` and
+    `we` change `flop_ns` after the clock, like the outputs of flip-flops.
 
     Times in ns, measured at half the supply unless said otherwise:
     off_before_on: precharge 90 % off until the wordline reaches 10 %. sense: clock to sense enable.
@@ -47,7 +47,7 @@ def access_timing(b, t, control: tuple, predecoder: tuple, address: tuple, line:
     begin = {name: period * (i + 0.5) for i, (name, _, _) in enumerate(CYCLES)}
     lines.append(f"vclk clk 0 {_pwl([(at, at + period / 2) for at in begin.values()], vdd)}")
     for net, position in (("cs", 1), ("we", 2)):
-        on = [(begin[c[0]] + FLOP_NS, begin[c[0]] + FLOP_NS + period - 0.1) for c in CYCLES if c[position]]
+        on = [(begin[c[0]] + flop_ns, begin[c[0]] + flop_ns + period - 0.1) for c in CYCLES if c[position]]
         merged = []
         for a, z in on:
             if merged and a - merged[-1][1] < 0.2:
