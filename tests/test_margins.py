@@ -12,7 +12,7 @@ from sramgen.verify.sim import run_control
 TECH = load_tech(Path("tech/sky130.yaml"))
 CELL = load_bitcell(Path("tech/sky130_bitcell.yaml"))
 ROWS, CELLS = 64, 8192
-SAMPLES = {"snm": 1000, "write": 200, "read": 200, "leak": 200}
+SAMPLES = {"snm": 4000, "write": 200, "read": 200, "leak": 200}
 
 
 def test_noise_margin_of_ideal_inverters_is_half_the_supply():
@@ -61,6 +61,7 @@ def test_mismatch_and_conditions_reach_the_cell(tmp_path):
     again = simulate(CELL, TECH, "tt", points[:1], list(KINDS), 4, True, tmp_path / "again")[0]
     for kind in KINDS:
         assert spread(random[kind])[1] > 0
+        assert len(set(random[kind])) == len(random[kind]), "samples must differ"
         assert np.array_equal(random[kind], again[kind]), "the samples must be repeatable"
 
 
@@ -68,7 +69,7 @@ def test_margins_hold_for_a_whole_memory(tmp_path):
     m = worst_margins(CELL, TECH, SAMPLES, tmp_path)
     for kind, r in m.items():
         print(f"bitcell schematic, {SAMPLES[kind]} samples, {kind} at {r.point}: nominal {r.nominal:.4g}, mean {r.mean:.4g}, "
-              f"sigma {r.sigma:.3g}, mean/sigma {r.mean / r.sigma:.1f}")
+              f"sigma {r.sigma:.3g}, mean/sigma {r.mean / r.sigma:.2f}")
     assert m["snm"].mean > required_sigma(CELLS, 2, 0.99) * m["snm"].sigma
     assert m["write"].mean > required_sigma(CELLS, 2, 0.99) * m["write"].sigma
     # The 63 other cells of a column may all hold the opposite value and pull the other bitline low.

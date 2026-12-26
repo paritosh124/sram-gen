@@ -38,7 +38,7 @@ def required_sigma(cells: int, ways: int, good: float) -> float:
     return NormalDist().inv_cdf(1 - (1 - good) / (cells * ways))
 
 
-def simulate(b, t, corner: str, points: list, kinds: list, samples: int, mismatch: bool, workdir) -> list:
+def simulate(b, t, corner: str, points: list, kinds: list, samples: int, mismatch: bool, workdir, seed: int = 1) -> list:
     """For each (temperature, supply) in `points`, a dict with an array for each of `kinds`.
 
     snm: noise margin of a read, two per cell, V. write: highest bitline voltage that still writes, V.
@@ -47,7 +47,7 @@ def simulate(b, t, corner: str, points: list, kinds: list, samples: int, mismatc
     workdir = make_dir(workdir)
     true, complement = b.storage
     section = t.mismatch.format(corner=corner) if mismatch else corner
-    lines = ["bitcell margins", f'.lib "{t.pdk_path(t.model_lib)}" {section}', f'.include "{b.sim_netlist(workdir)}"',
+    lines = ["bitcell margins", f".option seed={seed}", f'.lib "{t.pdk_path(t.model_lib)}" {section}', f'.include "{b.sim_netlist(workdir)}"',
              "vdd vdd 0 1", "vs s 0 0", f"vramp ramp 0 pwl(0 0 {SETTLE} 0 {SETTLE + RAMP} 1)",
              f"bfall fall 0 v=v(vdd)-v(ramp)*(v(vdd)+{FLOOR_V})"]
     high, forced, stored = max(v for _, v in points), [], []
@@ -64,12 +64,16 @@ def simulate(b, t, corner: str, points: list, kinds: list, samples: int, mismatc
                 cell(f"{side}{i}")
                 lines.append(f"e{side}{i} x{side}{i}.{node} 0 s 0 1")
                 forced.append(f"v(x{side}{i}.{other})")
-        for kind, wordline in (("write", "vdd"), ("read", "vdd"), ("leak", "0")):
+        if "leak" in kinds:
+            lines += [f"vleak{i} vdd leak{i} 0", f"vq{i} xleak{i}.{true} 0 0", f"vqb{i} xleak{i}.{complement} vdd 0"]
+            cell(f"leak{i}", f"leak{i}", "0")
+            forced.append(f"i(vleak{i})")
+        for kind in ("write", "read"):
             if kind in kinds:
                 name = f"{kind}{i}"
                 bit = kind == "write"
                 lines.append(f"v{name} {'fall' if bit else 'vdd'} {name} 0")  # its current is what the cell draws
-                cell(name, name, wordline)
+                cell(name, name)
                 lines.append(f".ic v(x{name}.{true})={high * bit} v(x{name}.{complement})={high * (not bit)}")
                 stored += [f"v(x{name}.{true})", f"v(x{name}.{complement})"] if bit else [f"i(v{name})"]
     commands, files = [], {}
@@ -88,12 +92,18 @@ def simulate(b, t, corner: str, points: list, kinds: list, samples: int, mismatc
         result = {}
         if forced:
             table = tables[f"dc{k}.txt"]
-            result["snm"] = np.array([lobe for i in range(samples) for lobe in
-                                      static_noise_margin(table[:, 0], table[:, 1 + 2 * i], table[:, 2 + 2 * i])])
+            sweep, columns = table[:, 0], iter(table[:, 1:].T)
+            values = {kind: [] for kind in ("snm", "leak") if kind in kinds}
+            for _ in range(samples):
+                if "snm" in values:
+                    values["snm"] += static_noise_margin(sweep, next(columns), next(columns))
+                if "leak" in values:
+                    values["leak"].append(next(columns)[0])
+            result |= {kind: np.array(value) for kind, value in values.items()}
         if stored:
             table = tables[f"tran{k}.txt"]
             time, fall, columns = table[:, 0], table[:, 1], iter(table[:, 2:].T)
-            values = {kind: [] for kind in ("write", "read", "leak") if kind in kinds}
+            values = {kind: [] for kind in ("write", "read") if kind in kinds}
             for _ in range(samples):
                 for kind in values:
                     if kind == "write":
@@ -125,6 +135,7 @@ def spread(values) -> tuple:
 def worst_margins(b, t, samples: dict, workdir, jobs: int = 4) -> dict:
     """For each kind, the worst corner point and the spread of `samples[kind]` cells there."""
     points = list(product(t.temps, t.voltages))
+    batch = 1000  # cells in one simulation
     with ThreadPoolExecutor(jobs) as pool:
         sweep = dict(zip(t.corners, pool.map(
             lambda corner: simulate(b, t, corner, points, list(KINDS), 1, False, workdir / corner), t.corners)))
@@ -134,9 +145,14 @@ def worst_margins(b, t, samples: dict, workdir, jobs: int = 4) -> dict:
         # What matters is a slow cell against the leakage at the same point
         worst["leak"] = worst["read"]
 
-        def sample(kind):
+        def sample(run):
+            kind, start = run
             corner, temp, vdd = worst[kind]
-            return simulate(b, t, corner, [(temp, vdd)], [kind], samples[kind], True, workdir / f"mc_{kind}")[0][kind]
+            return simulate(b, t, corner, [(temp, vdd)], [kind], min(batch, samples[kind] - start), True,
+                            workdir / f"mc_{kind}_{start}", seed=start + 1)[0][kind]
 
-        drawn = dict(zip(KINDS, pool.map(sample, KINDS)))
+        runs = [(kind, start) for kind in KINDS for start in range(0, samples[kind], batch)]
+        drawn = {kind: [] for kind in KINDS}
+        for (kind, _), values in zip(runs, pool.map(sample, runs)):
+            drawn[kind].extend(values)
     return {kind: Margin(worst[kind], float(value[worst[kind]][kind]), *spread(drawn[kind])) for kind in KINDS}

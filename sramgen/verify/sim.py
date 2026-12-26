@@ -11,8 +11,7 @@ MEASURE = re.compile(r"^(\w+)\s*=\s*([-+0-9.eE]+)", re.M)
 
 
 def _run(deck: str, workdir: Path) -> str:
-    # A fixed seed, so that random samples are the same in every run
-    (workdir / ".spiceinit").write_text("set ngbehavior=hsa\nset ng_nomodcheck\nsetseed 1\n")
+    (workdir / ".spiceinit").write_text("set ngbehavior=hsa\nset ng_nomodcheck\n")
     (workdir / "deck.spice").write_text(deck)
     out = run_tool(["ngspice", "-b", "deck.spice"], workdir)
     problem = FATAL.search(out)
