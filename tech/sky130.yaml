@@ -14,3 +14,61 @@ klayout_deck: libs.tech/klayout/drc/sky130A_mr.drc
 shuttle_deck: third_party/cf_precheck/src/cf_precheck/drc_scripts/sky130A_mr.drc   # relative to the repository
 klayout_options: {feol: true, beol: true, offgrid: true, floating_met: true, sram_exclude: false}
 klayout_layers: libs.tech/klayout/tech/sky130A.lyp
+devices: {n: sky130_fd_pr__nfet_01v8, p: sky130_fd_pr__pfet_01v8}
+
+layers:
+  n_well: [64, 20]
+  diffusion: [65, 20]
+  tap: [65, 44]
+  gate: [66, 20]
+  contact: [66, 44]       # licon
+  gate_cut: [95, 20]      # npc, opens the nitride over contacts to the gate
+  n_implant: [93, 44]
+  p_implant: [94, 20]
+  local: [67, 20]         # li1
+  local_via: [67, 44]     # mcon
+  wire1: [68, 20]
+  wire1_pin: [68, 16]
+  wire1_label: [68, 5]
+  via1: [68, 44]
+  wire2: [69, 20]
+
+# Distances in micrometres, from the SkyWater periphery rules; the rule is named behind each. `x_y` is how far x reaches
+# beyond y, and `_end` the larger value that one of two adjacent sides needs.
+rules:
+  gate_length: 0.15               # poly.1a
+  gate_min_width: 0.42            # difftap.2
+  gate_space: 0.21                # poly.2
+  gate_overhang: 0.13             # poly.8
+  gate_tap_space: 0.055           # poly.5
+  gate_contact_side: 0.05         # licon.8
+  gate_contact_end: 0.08          # licon.8a
+  gate_contact_diffusion: 0.19    # licon.14, space
+  gate_contact_p_implant: 0.11    # licon.9, space
+  gate_cut_contact: 0.1           # licon.15
+  gate_cut_space: 0.27            # npc.2
+  contact_size: 0.17              # licon.1
+  contact_space: 0.17             # licon.2
+  contact_gate_space: 0.055       # licon.11
+  diffusion_contact_side: 0.04    # licon.5a
+  diffusion_contact_end: 0.06     # licon.5c
+  diffusion_space: 0.27           # difftap.3
+  tap_contact: 0.06               # licon.5c
+  tap_edge: 0.18                  # difftap.10, from the edge of the cell and its well
+  implant_diffusion: 0.125        # nsd.5a, psd.5a
+  well_diffusion: 0.18            # difftap.8
+  local_width: 0.17               # li.1
+  local_space: 0.17               # li.3
+  local_contact_end: 0.08         # li.5
+  local_via_size: 0.17            # ct.1
+  rail_width: 0.48                # chosen, not a rule
+  wire1_width: 0.14               # m1.1
+  wire1_space: 0.14               # m1.2
+  wire1_area: 0.083               # m1.6
+  wire1_contact_end: 0.06         # m1.5
+  wire1_via1: 0.055               # via.4a
+  wire1_via1_end: 0.085           # via.5a
+  via1_size: 0.15                 # via.1a
+  wire2_width: 0.14               # m2.1
+  wire2_via1: 0.055               # m2.4
+  wire2_via1_end: 0.085           # m2.5

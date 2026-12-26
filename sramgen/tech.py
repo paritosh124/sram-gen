@@ -23,6 +23,9 @@ class Tech:
     shuttle_deck: Path  # the same rules as checked by the shuttle operator
     klayout_options: dict
     klayout_layers: str
+    devices: dict  # n and p -> transistor model
+    layers: dict  # name -> layer, datatype
+    rules: dict  # name -> micrometres
 
     def pdk_path(self, relative: str) -> Path:
         if "PDK_ROOT" not in os.environ:
@@ -32,5 +35,6 @@ class Tech:
 
 def load_tech(path: Path) -> Tech:
     data = load(path, Tech)
+    data["layers"] = {name: tuple(pair) for name, pair in data["layers"].items()}
     data["shuttle_deck"] = Path(path).resolve().parent.parent / data["shuttle_deck"]
     return Tech(**data)

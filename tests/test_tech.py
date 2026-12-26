@@ -8,6 +8,7 @@ from sramgen.tech import load_tech
 
 def test_sky130():
     t = load_tech(Path("tech/sky130.yaml"))
+    assert t.layers["n_well"] == (64, 20) and t.rules["gate_length"] == 0.15
     assert t.corners == ["tt", "ss", "ff", "sf", "fs"]
     assert t.temps == [-40, 27, 100] and t.voltages == [1.62, 1.8, 1.98]
 

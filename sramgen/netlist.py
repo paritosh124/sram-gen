@@ -49,3 +49,12 @@ class Circuit:
         lines += [f"{inst} {' '.join(nets)} {cell}" for inst, cell, nets in self._instances]
         lines.append(".ends")
         Path(path).write_text("\n".join(lines) + "\n")
+
+
+def write_transistors(path: Path, name: str, ports: list, devices: list, t) -> None:
+    """A subcircuit of transistors, each (kind, gate, drain, source, body, width, number in parallel, length or None)."""
+    lines = [f".subckt {name} {' '.join(ports)}"]
+    for i, (kind, gate, drain, source, body, width, number, length) in enumerate(devices):
+        lines += [f"X{i}_{j} {drain} {gate} {source} {body} {t.devices[kind]} w={width:g} l={length or t.rules['gate_length']:g}"
+                  for j in range(number)]
+    Path(path).write_text("\n".join([*lines, ".ends", ""]))
