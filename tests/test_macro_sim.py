@@ -10,6 +10,11 @@ PERIOD = 20  # ns, the 50 MHz of the design
 DROP = 0.08
 
 
+def widen(operations, words) -> list:
+    """The same for words of `words` bits: the two bits of each pattern repeat."""
+    return [(kind, address, None if data is None else sum(data << i for i in range(0, words, 2))) for kind, address, data in operations]
+
+
 def program(rows) -> list:
     """The four columns in the first and the last row, and the row next to the first. Between the first two reads every
     address bit changes. Each write beside a stored word, in the same row, must leave that word alone. One word is
@@ -30,23 +35,26 @@ def short_program(rows) -> list:
 def test_what_the_programs_should_show():
     assert expected_reads(program(16)) == [None] * 5 + [0b01, 0b10, 0b10, 0b10, 0b01, 0b01, 0b10, 0b10, 0b01, 0b10]
     assert expected_reads(short_program(16)) == [None] * 3 + [0b01, 0b10]
+    assert widen([("write", 3, 0b01), ("write", 2, 0b10), ("read", 3, None)], 8) == [("write", 3, 0x55), ("write", 2, 0xaa), ("read", 3, None)]
 
 
-POINTS = [(16, "tt", 27, 1.8), (16, "ss", -40, 1.62), (16, "fs", 100, 1.62), (16, "ff", -40, 1.98), (16, "sf", 100, 1.98),
-          (64, "tt", 27, 1.8), (64, "ss", -40, 1.62), (64, "fs", 100, 1.62)]
+POINTS = [(16, 8, "tt", 27, 1.8), (16, 8, "ss", -40, 1.62), (16, 8, "fs", 100, 1.62), (16, 8, "ff", -40, 1.98),
+          (16, 8, "sf", 100, 1.98), (64, 8, "tt", 27, 1.8), (64, 8, "ss", -40, 1.62), (64, 8, "fs", 100, 1.62),
+          (64, 128, "tt", 27, 1.8), (64, 128, "ss", -40, 1.62), (64, 128, "fs", 100, 1.62)]
 
 
 @pytest.mark.parametrize("wires", ["capacitance", "resistance"])
-@pytest.mark.parametrize("rows,corner,temp,vdd", POINTS)
-def test_memory_returns_what_was_written(rows, corner, temp, vdd, wires, tmp_path):
-    gds, _, made = build(tmp_path, rows)
-    operations = (short_program if wires == "resistance" else program)(rows)
+@pytest.mark.parametrize("point", POINTS, ids=lambda p: f"{p[0]}x{p[1]}-" + "-".join(map(str, p[2:])))
+def test_memory_returns_what_was_written(point, wires, tmp_path):
+    rows, cols, corner, temp, vdd = point
+    gds, _, made = build(tmp_path, rows, cols)
+    operations = widen((short_program if wires == "resistance" or cols > 8 else program)(rows), cols // 4)
     m = operate_macro(TECH, gds, made.name, operations, PERIOD, tmp_path / "sim", corner, temp, vdd,
-                      resistance=wires == "resistance", limit=2400)
+                      resistance=wires == "resistance", limit=2400 if cols == 8 else 20000)
     print(f"macro {made.name} extracted with {wires}, {corner} {temp}C {vdd}V, {PERIOD} ns: clock to output {m['delay']:.2f} ns, "
           f"supply drop {m['drop']}, dout {m['held']}")
     for (kind, *_), bits, word in zip(operations, m["held"], expected_reads(operations)):
         if word is not None:
-            assert bits == [word >> i & 1 for i in range(2)], kind
+            assert bits == [word >> i & 1 for i in range(cols // 4)], kind
     assert 0 < m["delay"] < PERIOD / 2
     assert (m["drop"] is not None) == (wires == "resistance") and (m["drop"] or 0) < DROP * vdd

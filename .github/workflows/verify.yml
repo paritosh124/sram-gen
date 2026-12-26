@@ -10,7 +10,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.minutes || 45 }}
     strategy:
       fail-fast: false
       matrix:
@@ -25,11 +25,12 @@ jobs:
           - {name: core, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_core.py}
           - {name: logic, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_logic.py tests/test_flop.py tests/test_replica.py -k "not accesses"}
           - {name: accesses, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_logic.py -k "accesses"}
-          - {name: macro, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_macro.py}
-          - {name: memory 16 rows, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_macro_sim.py -k "not 64 and not resistance"}
-          - {name: memory 64 rows, run: pytest -n 3 -v -rP -p no:cacheprovider tests/test_macro_sim.py -k "64 and capacitance"}
-          - {name: memory 16 rows with wire resistance, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_macro_sim.py -k "16 and resistance"}
-          - {name: memory 64 rows with wire resistance, run: pytest -n 3 -v -rP -p no:cacheprovider tests/test_macro_sim.py -k "64 and resistance"}
+          - {name: macro, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_macro.py -k "not 64x128"}
+          - {name: full memory, minutes: 90, run: pytest -n 4 -v -rP --durations=10 -p no:cacheprovider tests/test_macro.py -k "64x128"}
+          - {name: memory 16 rows, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_macro_sim.py -k "not 64x and not resistance"}
+          - {name: memory 64 rows, run: pytest -n 3 -v -rP -p no:cacheprovider tests/test_macro_sim.py -k "64x8 and capacitance"}
+          - {name: memory 16 rows with wire resistance, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_macro_sim.py -k "16x8 and resistance"}
+          - {name: memory 64 rows with wire resistance, run: pytest -n 3 -v -rP -p no:cacheprovider tests/test_macro_sim.py -k "64x8 and resistance"}
           - {name: build, artifact: array, run: python3 -m sramgen --tech tech/sky130.yaml --bitcell tech/sky130_bitcell.yaml --rows 4 --cols 4 --out build}
           - {name: view, artifact: circuits-and-layouts, run: python3 -m sramgen.view --tech tech/sky130.yaml --bitcell tech/sky130_bitcell.yaml --flop tech/sky130_flop.yaml --out build}
           - {name: full size, artifact: array-full-size, run: python3 -m sramgen --tech tech/sky130.yaml --bitcell tech/sky130_bitcell.yaml --rows 64 --cols 128 --no-sim --out build}

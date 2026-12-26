@@ -18,7 +18,8 @@ from sramgen.verify import metal_nets, run_antenna, run_drc, run_lvs, run_magic_
 TECH = load_tech(Path("tech/sky130.yaml"))
 CELL = load_bitcell(Path("tech/sky130_bitcell.yaml"))
 FLOP = load_flop(Path("tech/sky130_flop.yaml"))
-SIZES = [(16, 8), (64, 8), (16, 32)]
+SIZES = [(16, 8), (64, 8), (16, 32), (64, 128)]  # the last one is the memory of the design
+sizes = pytest.mark.parametrize("rows,cols", SIZES, ids=[f"{rows}x{cols}" for rows, cols in SIZES])
 
 
 def build(folder, rows, cols=8):
@@ -28,7 +29,7 @@ def build(folder, rows, cols=8):
 
 
 @pytest.mark.parametrize("deck", ["pdk", "shuttle"])
-@pytest.mark.parametrize("rows,cols", SIZES)
+@sizes
 def test_macro_is_drc_clean(rows, cols, deck, tmp_path):
     gds, _, made = build(tmp_path, rows, cols)
     violations = run_drc(gds, made.name, TECH, tmp_path, *([TECH.shuttle_deck] if deck == "shuttle" else [])).violations
@@ -37,13 +38,14 @@ def test_macro_is_drc_clean(rows, cols, deck, tmp_path):
     assert not ours
 
 
-def test_magic_finds_nothing_beyond_the_foundry_arrays(tmp_path):
+@pytest.mark.parametrize("rows,cols", [(16, 8), (64, 128)], ids=["16x8", "64x128"])
+def test_magic_finds_nothing_beyond_the_foundry_arrays(rows, cols, tmp_path):
     """Magic does not accept the foundry's cells. Inside the two arrays the macro draws only vias and wires from the second
     via up, so there an error on a lower layer is the foundry's. So is one on an upper layer that the array has alone too.
 
     The arrays end 50 nm late here: in the foundry's corner cell the core marker ends 0.13 um before the local interconnect
     does. Magic takes that last strip for a wire of its own that is too narrow, and draws the error 40 nm outside the cell."""
-    gds, _, made = build(tmp_path, 16)
+    gds, _, made = build(tmp_path, rows, cols)
     top = next(c for c in gdstk.read_gds(gds).cells if c.name == made.name)
     x, y = next(ref for ref in top.references if ref.cell.name.startswith("replica_")).origin
     boxes, known = [], defaultdict(list)  # known: rule and square micrometre -> boxes, as Magic cuts them up differently
@@ -79,7 +81,7 @@ def test_magic_finds_nothing_beyond_the_foundry_arrays(tmp_path):
     assert not ours
 
 
-@pytest.mark.parametrize("rows,cols", SIZES)
+@sizes
 def test_macro_matches_schematic(rows, cols, tmp_path):
     gds, spice, made = build(tmp_path, rows, cols)
     result = run_lvs(gds, made.name, spice, TECH, tmp_path / "lvs")
@@ -87,9 +89,9 @@ def test_macro_matches_schematic(rows, cols, tmp_path):
     assert result.match
 
 
-@pytest.mark.parametrize("rows", [16, 64])
-def test_no_wire_collects_too_much_charge_for_its_gates(rows, tmp_path):
-    gds, _, made = build(tmp_path, rows)
+@sizes
+def test_no_wire_collects_too_much_charge_for_its_gates(rows, cols, tmp_path):
+    gds, _, made = build(tmp_path, rows, cols)
     assert run_antenna(gds, made.name, TECH, tmp_path / "antenna") == []
 
 
@@ -111,7 +113,7 @@ def test_every_supply_strap_takes_a_via_to_the_chip(tmp_path):
         assert any(low[0] <= x - needed / 2 and x + needed / 2 <= high[0] and high[1] - low[1] > 10 for low, high in pins), x
 
 
-@pytest.mark.parametrize("rows,cols", SIZES)
+@sizes
 def test_every_supply_is_one_piece_of_metal(rows, cols, tmp_path):
     gds, _, made = build(tmp_path, rows, cols)
     nets = metal_nets(gds, made.name, TECH)
