@@ -1,0 +1,42 @@
+from dataclasses import dataclass
+from pathlib import Path
+
+from .common import load_gds_script, require_file, run_magic
+
+
+@dataclass(frozen=True)
+class Violation:
+    rule: str
+    bbox: tuple  # x0, y0, x1, y1 in micrometres
+
+
+@dataclass(frozen=True)
+class DrcReport:
+    violations: list
+
+
+def run_drc(gds: Path, top: str, tech, workdir: Path) -> DrcReport:
+    workdir = Path(workdir).resolve()
+    gds = require_file(gds)
+    report = workdir / "drc.txt"
+    report.unlink(missing_ok=True)
+    run_magic(f"""{load_gds_script(gds, top)}
+drc style {tech.drc_style}
+drc euclidean on
+drc check
+drc catchup
+set scale [cif scale out]
+set fp [open {{{report}}} w]
+puts $fp "scale $scale"
+foreach {{rule boxes}} [drc listall why] {{
+  foreach box $boxes {{ puts $fp "$rule\\t$box" }}
+}}
+puts $fp end
+close $fp""", tech, workdir)
+    lines = require_file(report).read_text().splitlines()
+    scale = float(lines[0].split()[1])
+    violations = []
+    for line in lines[1:-1]:
+        rule, box = line.split("\t")
+        violations.append(Violation(rule, tuple(float(v) * scale for v in box.split())))
+    return DrcReport(violations)

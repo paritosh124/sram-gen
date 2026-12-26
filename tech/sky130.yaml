@@ -21,3 +21,6 @@ corners: [tt, ss, ff, sf, fs]
 temps: [-40, 27, 100]
 voltages: [1.62, 1.8, 1.98]
 model_lib: libs.tech/ngspice/sky130.lib.spice
+magicrc: libs.tech/magic/sky130A.magicrc
+netgen_setup: libs.tech/netgen/sky130A_setup.tcl
+drc_style: drc(full)

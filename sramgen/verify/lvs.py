@@ -1,0 +1,38 @@
+from dataclasses import dataclass
+from pathlib import Path
+
+from .common import ToolError, load_gds_script, require_file, run_magic, run_tool
+
+
+@dataclass(frozen=True)
+class LvsResult:
+    match: bool
+    log: Path
+
+
+def extract(gds: Path, top: str, tech, workdir: Path) -> Path:
+    """Netlist extracted from the layout, without parasitics."""
+    out = workdir / "layout.spice"
+    out.unlink(missing_ok=True)
+    run_magic(f"""{load_gds_script(require_file(gds), top)}
+extract all
+ext2spice lvs
+ext2spice -o {{{out}}}""", tech, workdir)
+    return require_file(out)
+
+
+def run_lvs(gds: Path, top: str, netlist: Path, tech, workdir: Path) -> LvsResult:
+    workdir = Path(workdir).resolve()
+    netlist = require_file(netlist)
+    layout = extract(gds, top, tech, workdir)
+    log = workdir / "lvs.txt"
+    log.unlink(missing_ok=True)
+    run_tool(["netgen", "-batch", "lvs", f"{layout} {top}", f"{netlist} {top}",
+              str(tech.pdk_path(tech.netgen_setup)), str(log)], workdir)
+    text = require_file(log).read_text()
+    if "Final result:" not in text:
+        raise ToolError(f"netgen gave no result:\n{text[-2000:]}")
+    final = text.split("Final result:")[-1]
+    bad = ("Property errors were found", "failed pin matching")
+    match = "Circuits match uniquely" in final and not any(b in text for b in bad)
+    return LvsResult(match, log)

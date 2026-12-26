@@ -1,4 +1,5 @@
 """Load process data. No process-specific names belong in this package."""
+import os
 from dataclasses import dataclass, fields
 from pathlib import Path
 
@@ -14,6 +15,12 @@ class Tech:
     temps: list
     voltages: list
     model_lib: str
+    magicrc: str
+    netgen_setup: str
+    drc_style: str
+
+    def pdk_path(self, relative: str) -> Path:
+        return Path(os.environ["PDK_ROOT"]) / self.name / relative
 
 
 def load_tech(path: Path) -> Tech:
