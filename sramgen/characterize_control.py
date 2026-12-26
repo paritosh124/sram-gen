@@ -46,7 +46,9 @@ def access_timing(b, t, parts: list, loads: dict, period: float, high: float, fl
     from just before the clock falls until the next read starts.
     """
     workdir = make_dir(workdir)
-    lines = ["access", f'.lib "{t.pdk_path(t.model_lib)}" {corner}', f".temp {temp}", f"vdd vdd 0 {vdd}",
+    # The shunt from every node to ground is for wells of the replica array that only the deep n-well of the macro joins.
+    # Without it they float, and then the cells do not start as they are told.
+    lines = ["access", ".option rshunt=1e12", f'.lib "{t.pdk_path(t.model_lib)}" {corner}', f".temp {temp}", f"vdd vdd 0 {vdd}",
              f'.include "{b.sim_netlist(workdir)}"']
     columns = None
     for i, (gds, name, nets) in enumerate(parts):
