@@ -1,3 +1,4 @@
+import re
 import shutil
 from pathlib import Path
 
@@ -66,3 +67,11 @@ def test_netlists_replace_broken_model_alias(tmp_path):
         devices = [line for line in path.read_text().splitlines() if not line.startswith("*")]
         assert not any("special_pfet_pass" in line for line in devices)
         assert any("sky130_fd_pr__special_pfet_latch" in line for line in devices)
+
+
+def test_lvs_netlist_uses_the_extractor_units(tmp_path):
+    """Magic writes widths and lengths as plain micrometres; a `u` suffix would scale them again."""
+    b = load_bitcell(Path("tech/sky130_bitcell.yaml"))
+    for cell in [b, *b.end_rows]:
+        text = b.lvs_netlist(tmp_path, cell).read_text()
+        assert not re.search(r"\b[wl]=[\d.]+u\b", text, re.I), cell.name

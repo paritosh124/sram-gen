@@ -1,4 +1,5 @@
 """Describe a foundry bitcell from data."""
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,7 +32,10 @@ class Bitcell:
         return self._aliased(self.spice, workdir)
 
     def lvs_netlist(self, workdir: Path, cell=None) -> Path:
-        return self._aliased((cell or self).lvs_spice, workdir)
+        out = self._aliased((cell or self).lvs_spice, workdir)
+        # the extractor writes plain micrometres
+        out.write_text(re.sub(r"\b([wl]=[\d.]+)u\b", r"\1", out.read_text(), flags=re.I))
+        return out
 
     def _aliased(self, source: Path, workdir: Path) -> Path:
         text = source.read_text()
