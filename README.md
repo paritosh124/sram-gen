@@ -1,6 +1,6 @@
 # sram-gen
 
-SRAM macro generator for open PDKs, first target sky130. Work in progress: it builds and checks a bitcell array, and each circuit around it: precharge, column mux, sense amplifier, write driver, wordline driver, decoders, control and flip-flops. Array, column circuits and wordline drivers are joined into one layout. Decoders, control and flip-flops are not wired to it yet, so this is not a finished memory. Nothing here has been verified on silicon.
+SRAM macro generator for open PDKs, first target sky130. Work in progress: it builds and checks a bitcell array, and each circuit around it: precharge, column mux, sense amplifier, write driver, wordline driver, decoders, control and flip-flops. Array, column circuits and wordline drivers are joined into one layout. Decoders, control and flip-flops are not wired to it yet, so this is not a finished memory. Read data is valid only until the clock falls, because the data latch is still missing. Nothing here has been verified on silicon.
 
 ## Run it
 
