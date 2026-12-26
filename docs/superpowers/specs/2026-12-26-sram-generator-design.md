@@ -81,26 +81,32 @@ Wordline drivers must fit the row pitch. Column circuits must fit the width of f
 
 Interface timing: address, data and controls are sampled on the rising edge of `clk`. Read data is valid before the next rising edge and holds during writes. `csb` and `web` are active low.
 
+An access lasts while `clk` is high, so both clock phases have a minimum. High: the read must finish, which at the slow corner takes about 6.5 ns. Low: the wordline has to close and the bitlines have to be precharged again. The accesses are simulated at 50 MHz with the clock high for 8, 10 and 12 ns. Shorter phases are not allowed until characterization gives the exact limits. The clock may reach the flip-flops up to 0.1 ns later than the control block.
+
+The sense amplifier alone does not keep its data: its output falls back when the clock goes low. A latch behind it, open while the sense enable is high, keeps the data until the next read. It comes with M3.
+
 Liberty files come from our own ngspice characterization scripts.
 
 ### Netlist independence
 
 The schematic netlist is generated from the circuit description, not from the drawn shapes or the routing code. LVS then compares two separately produced things.
 
+Three things are shared, so LVS cannot find a mistake in them. Transistor sizes come from the technology file for both. The gates of decoders and control are one list for both; their function is tested against truth tables. And the extractor takes the substrate for a wire, so it does not notice an open ground wire; a separate check follows the supplies through metal alone.
+
 ### Power
 
 The grid is a generator output with stated strap width and spacing. Straps on met4 bring the supplies to the macro edge for the chip grid. Extraction includes wire resistance on supplies and bitlines, so voltage drop is simulated rather than only hand-calculated. No diffusion is more than 15 µm from a tap of its own well.
 
-Every foundry core cell lies in deep n-well, and the array ends exactly at its edge. SkyWater requires n-well to reach at least 0.4 µm beyond deep n-well (nwell.5) and deep n-well to extend 1.03 µm under the n-well around an opening (nwell.6). The macro therefore puts one deep n-well under the array and the circuits beside it, closed by an n-well ring at least 1.43 µm wide on `vpb`. Without the ring, `vnb` touches the chip substrate. Neither KLayout deck checks nwell.5; Magic's full DRC does.
+Every foundry core cell lies in deep n-well, and the array ends exactly at its edge. SkyWater requires n-well to reach at least 0.4 µm beyond deep n-well (nwell.5) and deep n-well to extend 1.03 µm under the n-well around an opening (nwell.6). The macro therefore puts one deep n-well under the array and the circuits beside it, closed by an n-well ring at least 1.43 µm wide on `vpb`. Without the ring, `vnb` touches the chip substrate. N-well on another net must also stay 4.5 µm away from the deep n-well (nwell.7), so the circuits beside the array have to lie inside the same ring. Neither KLayout deck checks nwell.5 and nwell.7; Magic's full DRC does.
 
 ## Verification gates
 
 1. DRC: zero violations in the PDK's KLayout deck. In the shuttle's current deck, zero apart from the exceptions listed in the bitcell adapter. There is one: `MR_mcon.CON.10`, because in the foundry's own core cells local interconnect ends 10 to 15 nm short of the contact edge. SRAM22 widened it in its own copies; we keep the foundry geometry, so the shuttle operator has to agree to this exception. It is accepted only inside those foundry cells, so a generated contact with the same error still fails. The same shortfall exists at the contacts below (licon), where neither deck reports it; the operator should be told of both. Both are prechecks with part of the rules, not foundry signoff.
 2. Magic DRC on the whole macro: errors are allowed only inside the core marker (`areaid.ce`) of unmodified foundry cells. Generated shapes never carry that marker.
-3. LVS: unique match of the flattened layout, with no property or port difference. Substrate connections are part of the comparison. N-well taps are not proven by it, because the extractor joins all n-wells through the deep n-well; Magic's latch-up rules check them at macro level.
+3. LVS: unique match of the flattened layout, with no property or port difference. Substrate connections are part of the comparison. N-well taps are not proven by it, because the extractor joins all n-wells through the deep n-well; Magic's latch-up rules check them at macro level. A second check follows metal and vias only: every tap must reach a named supply, and each supply must be one piece of metal.
 4. Simulation on the extracted netlist, trimmed to the critical paths for speed: tt, ss, ff, sf, fs; −40, 27, 100 °C; 1.62, 1.8, 1.98 V. It covers read, write over the opposite value, and unselected columns in a written row (half-select).
 5. Function: a March C− test on the Verilog model, and read and write patterns on a small extracted macro.
-6. Margins, by Monte Carlo with mismatch. For each, the mean minus 4.7 standard deviations must stay above zero, at the worst corner found by a sweep. 4.7 corresponds to 99% yield over 8,192 cells if the distribution is Gaussian, which is an assumption. A run whose spread is zero is an error, because it means the mismatch models were not active.
+6. Margins, by Monte Carlo with mismatch. For each, the mean minus 4.7 standard deviations must stay above zero, at each of the three worst corner points of a sweep without mismatch. 4.7 corresponds to 99% yield over 8,192 cells if the distribution is Gaussian, which is an assumption. A run whose spread is zero is an error, because it means the mismatch models were not active.
    - Read stability: static noise margin with both bitlines held at the supply. This also covers unselected columns in a written row.
    - Write margin: the highest bitline voltage that still writes, minus the lowest one that the write driver reaches through the mux.
    - Read current of the weakest cell, minus the leakage of the 63 other cells holding the opposite value, against what the sense timing needs.
@@ -124,7 +130,7 @@ GF180 has no separate bitcell library, only bitcell layouts inside its released 
 | M0 environment | A sample cell passes DRC, LVS and simulation from one command |
 | M1 bitcell adapter | Arrays with all edges pass DRC in both decks, LVS and read/write simulation |
 | M2 leaf cells | Each passes DRC, LVS and its own testbench, in this order: bitcell margins; column path (precharge, mux, sense amplifier, write driver); wordline driver at the 1.58 µm row pitch; decoder, flip-flops and control |
-| M3 small macro | 64 rows × 8 columns works end to end after extraction, so bitlines have their full length |
+| M3 small macro | 64 rows × 8 columns works end to end after extraction, so bitlines have their full length. New in it: wiring of decoders, control and flip-flops to the core, replica column, data latch, deep n-well ring, power grid, wire resistance |
 | M4 full macro | 256 × 32 passes all gates and exports all deliverables |
 | M5 portability | GF180 leaf cells build and pass |
 

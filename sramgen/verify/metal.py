@@ -73,7 +73,9 @@ def metal_nets(gds: Path, top: str, t) -> list:
     names, taps = {}, {}
     for label in cells[top].labels:
         on = [layers[name].at(label.origin) for name in CONDUCTORS if t.layers[name][0] == label.layer]
-        if not on or on[0] is None:
+        if not on:
+            continue  # the name of a gate or a well, which are no metal
+        if on[0] is None:
             raise ToolError(f"{top}: the name {label.text} is not on metal")
         names.setdefault(root(on[0]), set()).add(label.text)
     tap = _Shapes(drawn.get(tuple(t.layers["tap"]), []), 0)
