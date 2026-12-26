@@ -115,7 +115,7 @@ def test_accesses_return_the_right_data(corner, temp, vdd, high, tmp_path):
     m = access(tmp_path, FLOP_NS[corner, temp, vdd] + SKEW_NS, high, corner, temp, vdd)
     print(f"control, decoders and columns extracted, {corner} {temp}C {vdd}V, clock high {high} ns: "
           + ", ".join(f"{k} {v:.3f}" if isinstance(v, float) else f"{k} {v}" for k, v in m.items()))
-    assert m["read"] == EXPECTED
+    assert m["stored"] and m["read"] == EXPECTED
     assert -0.1 < m["replica_lag"][0] and m["replica_lag"][1] < 0.2
     assert m["off_before_on"] > 0 and m["on_after_off"] > 0
     # The cell of the test is a mean one. The weakest cell may meet replica cells that are three deviations fast.

@@ -34,8 +34,9 @@ def test_macro_is_drc_clean(rows, deck, tmp_path):
 
 
 def test_magic_finds_nothing_beyond_the_foundry_arrays(tmp_path):
-    """Magic does not accept the foundry's cells. What it reports inside the two arrays, or 30 nm around them, is left
-    out: some of its errors are drawn across the edge of the shape they belong to."""
+    """Magic does not accept the foundry's cells. What it reports inside the two arrays, or 50 nm around them, is left
+    out. In the foundry's corner cell the core marker ends 0.13 um before the local interconnect does. Magic takes that
+    last strip for a wire of its own that is too narrow, and draws the error 40 nm across the edge of the cell."""
     gds, _, made = build(tmp_path, 16)
     x, y = next(ref for ref in next(c for c in gdstk.read_gds(gds).cells if c.name == made.name).references
                 if ref.cell.name.startswith("replica_")).origin
@@ -43,8 +44,8 @@ def test_magic_finds_nothing_beyond_the_foundry_arrays(tmp_path):
     boxes = [next(c for c in lib.cells if c.name.startswith("array_")).bounding_box() for lib in arrays]
     boxes = [boxes[0], tuple((px + x, py + y) for px, py in boxes[1])]
     found = run_magic_drc(gds, made.name, TECH, tmp_path / "magic").violations
-    ours = [v for v in found if not any(low[0] - 0.03 <= v.bbox[0] and v.bbox[2] <= high[0] + 0.03
-                                        and low[1] - 0.03 <= v.bbox[1] and v.bbox[3] <= high[1] + 0.03 for low, high in boxes)]
+    ours = [v for v in found if not any(low[0] - 0.05 <= v.bbox[0] and v.bbox[2] <= high[0] + 0.05
+                                        and low[1] - 0.05 <= v.bbox[1] and v.bbox[3] <= high[1] + 0.05 for low, high in boxes)]
     print("magic", len(found), len(ours), sorted({v.rule for v in ours}), [(v.rule, v.bbox) for v in ours[:12]])
     assert not ours
 

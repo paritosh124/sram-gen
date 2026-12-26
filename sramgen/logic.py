@@ -102,7 +102,8 @@ def control(delay_length: float) -> Block:
     `csb` (low for an access) and `web` (low for a write) come from flip-flops on the same clock, so the clock first
     passes a delay longer than theirs. Then: precharge off, wordline on, write drivers on or, once the replica bitline
     `rbl` has fallen, sense amplifiers on. When the clock falls the wordline goes off, and only after that the precharge
-    comes back. `rwl` follows `wl_en` as late as a wordline does; `rwe` writes the replica cells in every write.
+    comes back. `rwl` follows `wl_en` as late as a wordline does, after a delay that stands for decoder, gate and driver;
+    `rwe` writes the replica cells in every write.
     """
     gates = [
         Gate(("csb",), "cs"), Gate(("web",), "we"),
@@ -119,7 +120,8 @@ def control(delay_length: float) -> Block:
         # long enough for the last wordline to fall, through predecoder, gate and driver
         *(Gate((a,), z, 1, delay_length) for a, z in zip(("wl_n", *(f"h{i}" for i in range(1, 8))),
                                                          (*(f"h{i}" for i in range(1, 8)), "held_n"))),
-        *_buffer("wl_en", "rwl", 1, 1, 2, 4),
+        *(Gate((a,), z, 1, delay_length) for a, z in zip(("wl_en", "r1", "r2", "r3"), ("r1", "r2", "r3", "r4"))),
+        *_buffer("r4", "rwl", 1, 1, 2, 4),
         Gate(("wl_en", "we"), "we_1_n"), *_buffer("we_1_n", "we_b", 3, 10), Gate(("we_1_n",), "rwe", 2),
         Gate(("rbl",), "swung", 1),
         Gate(("wl_en", "web", "swung"), "se_n"), *_buffer("se_n", "se", 2, 5, 14),

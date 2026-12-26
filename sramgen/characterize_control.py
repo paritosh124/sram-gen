@@ -6,7 +6,7 @@ gates and drivers of two wordlines and the bitcells from their schematics; the r
 from .characterize_array import _pwl
 from .circuits.column import column_circuit
 from .circuits.row import row_circuit
-from .verify import run_sim
+from .verify import ToolError, run_sim
 from .verify.common import make_dir
 from .verify.lvs import extract, subcircuit_ports
 
@@ -40,6 +40,7 @@ def access_timing(b, t, parts: list, loads: dict, period: float, high: float, fl
     off_before_on: precharge 90 % off until the wordline reaches 10 %. sense: clock to sense enable.
     replica_lag: earliest and latest rise of the replica wordline after the wordline. split: difference of the data lines in volts when the sense enable rises, positive if it is the right way round.
     on_after_off: wordline down to 10 % until the precharge is 10 % on. write: how long wordline and write enable overlap.
+    stored: whether every cell holds the right bit after the writes.
     idle: highest voltage on a wordline or enable while nothing is selected. stray: the same for the wordline of the
     other row in every access. se_in_write: highest sense enable during a write. read: the bits at the output, each held
     from just before the clock falls until the next read starts.
@@ -126,11 +127,19 @@ def access_timing(b, t, parts: list, loads: dict, period: float, high: float, fl
         results["split"].append((meas(f"find par('{one}-{other}') when v(se)={half:g} rise=1 td={at:g}n"), 0))
         until = min((z for z, access in zip(begin, ACCESSES) if access[0] == "read" and z > at), default=end)
         results["read"].append([meas(f"{kind} v(dout_0) from={fall - 0.1:g}n to={until:g}n") for kind in ("min", "max")])
+    # The state of each cell just before the first access, and just before the first read
+    states = [[(meas(f"find v(xcell{i}.{node}) at={at:g}n"), vdd * value) for node, value in zip(b.storage, (bit, 1 - bit))]
+              for at, bits in ((begin[0] - 0.1, [bit for _, _, bit in CELLS]), (begin[2] - 0.1, EXPECTED))
+              for i, bit in enumerate(bits)]
     lines += [".ic " + " ".join(start), f".tran 20p {end:g}n", ".end"]
     m = run_sim("\n".join(lines) + "\n", workdir, [f"v({net})" for net in (
         "clk", "pre_b", *(f"wl{r}" for r in rows), "bl_0", "br_0", "rwl", "rbl", "se", "we_b", "dout_0")])
 
-    out = {"read": [1 if m[least] > top else 0 if m[most] < low else None for least, most in results.pop("read")]}
+    lost = [i for i, state in enumerate(states[:len(CELLS)]) if any(abs(m[name] - level) > low for name, level in state)]
+    if lost:
+        raise ToolError(f"cells {lost} do not start in the state they were given")
+    out = {"stored": all(abs(m[name] - level) < low for state in states[len(CELLS):] for name, level in state)}
+    out |= {"read": [1 if m[least] > top else 0 if m[most] < low else None for least, most in results.pop("read")]}
     for key, pairs in results.items():
         values = [m[name] - (m[other] if isinstance(other, str) else other) for name, other in pairs]
         if key in ("idle", "stray", "se_in_write"):
