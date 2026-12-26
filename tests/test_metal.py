@@ -60,7 +60,7 @@ def test_a_name_beside_the_metal_is_an_error(tmp_path):
     library = gdstk.Library()
     library.add(cell)
     library.write_gds(tmp_path / "x.gds")
-    with pytest.raises(ToolError, match="a is not on metal"):
+    with pytest.raises(ToolError, match="the name a is not on metal"):
         metal_nets(tmp_path / "x.gds", "x", TECH)
 
 

@@ -9,9 +9,10 @@ from sramgen.array import build_array
 from sramgen.bitcell import Cell, load_bitcell
 from sramgen.circuits.array import array_circuit
 from sramgen import characterize_array
-from sramgen.characterize_array import bitline_load, march, operate
+from sramgen.characterize_array import bitline_load, march, operate, port_load
 from sramgen.tech import load_tech
 from sramgen.verify import run_drc, run_lvs
+from limits import LOADS
 
 TECH = load_tech(Path("tech/sky130.yaml"))
 CELL = load_bitcell(Path("tech/sky130_bitcell.yaml"))
@@ -116,6 +117,15 @@ def test_the_assumed_bitline_load_covers_64_rows(tmp_path):
     column = 64 * (load[6] - load[2]) / 4
     print(f"extracted bitline load tt 27C 1.8V: {column * 1e15:.1f} fF for 64 cells")
     assert 0.3 * CELL.bitline_load_ff < column * 1e15 < 0.9 * CELL.bitline_load_ff  # the rest is for column circuits
+
+
+def test_the_assumed_wordline_load_covers_128_columns(tmp_path):
+    vdd = TECH.nominal[2]
+    gds, _, layout = build(CELL, tmp_path, 2, 128)
+    levels = {f"{side}_{col}": vdd for side in ("bl", "br") for col in range(128)} | {"wl_1": 0}
+    load = port_load(TECH, gds, layout.name, "wl_0", levels, tmp_path / "sim", *TECH.nominal) * 1e15
+    print(f"extracted wordline load tt 27C 1.8V: {load:.0f} fF for 128 cells")
+    assert 0.6 * LOADS["wl"] < load < LOADS["wl"]
 
 
 def test_wrong_row_order_is_visible(tmp_path):

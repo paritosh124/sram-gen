@@ -45,6 +45,18 @@ def bitline_load(t, gds, top: str, workdir, corner, temp, vdd) -> float:
     return abs(m["ramp"] - m["rest"]) / (0.1 / 10e-9)
 
 
+def port_load(t, gds, top: str, port: str, levels: dict, workdir, corner, temp, vdd) -> float:
+    """Capacitance in farads of `port` between 0 and the supply. `levels` maps other ports to volts; the rest float."""
+    netlist = extract(gds, top, t, workdir, capacitance=True)
+    ports = subcircuit_ports(netlist, top)
+    lines = _header(t, netlist, corner, temp, vdd) + [f"v{net} {net} 0 {level}" for net, level in levels.items()]
+    # A slow ramp to the supply and back. Averaging the two leaves out any current through transistors.
+    lines += [f"vport {port} 0 pwl(0 0 5n 0 25n {vdd} 30n {vdd} 50n 0)", f"xpart {' '.join(ports)} {top}", ".tran 20p 55n",
+              ".meas tran up integ i(vport) from=5n to=25n", ".meas tran down integ i(vport) from=30n to=50n", ".end"]
+    m = run_sim("\n".join(lines) + "\n", workdir)
+    return (m["down"] - m["up"]) / 2 / vdd
+
+
 def operate(b, t, gds, top: str, rows: int, cols: int, operations: list, workdir, corner, temp, vdd) -> list:
     """Run ("write", row, {col: bit}) and ("read", row) in order. Returns for each read the bitline
     differences in volts, positive for a stored 1.

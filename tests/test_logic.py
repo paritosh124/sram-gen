@@ -3,12 +3,15 @@ from pathlib import Path
 
 import pytest
 
+from sramgen.array import bitline_positions
 from sramgen.bitcell import load_bitcell
-from sramgen.characterize_control import access_timing
+from sramgen.characterize_control import EXPECTED, access_timing
 from sramgen.circuits.logic import write_logic
+from sramgen.column import build_columns
 from sramgen.logic import Block, Gate, build_logic, column_decoder, control, decoder
 from sramgen.tech import load_tech
 from sramgen.verify import run_drc, run_lvs, run_magic_drc
+from limits import CELL_SPREAD, FLOP_NS, LOADS, SENSE_NEEDS_V, WEAKEST_CELL
 
 TECH = load_tech(Path("tech/sky130.yaml"))
 CELL = load_bitcell(Path("tech/sky130_bitcell.yaml"))
@@ -16,11 +19,7 @@ BLOCKS = {b.name: b for b in (decoder("row_low", ["a0", "a1", "a2"], "low", "wl_
                               column_decoder(["a0", "a1"]), control(TECH.sizes["logic_delay"][2]))}
 PERIOD = 20  # ns, the 50 MHz of the design
 REPLICA_CELLS = 4
-# fF for 64 x 128, estimated: about 1.7 per um of gate width and 0.2 per um of wire
-LOADS = {"pre_b": 900, "we_b": 330, "se": 390, "low_0": 60, "wl": 200}
-# Corner points, and the clock to output delay in ns that a flip-flop may have there. tests/test_flop.py checks it.
-FLOP_NS = {("tt", 27, 1.8): 0.42, ("ss", 100, 1.62): 0.8, ("ss", -40, 1.62): 0.9, ("fs", 100, 1.62): 0.6,
-           ("sf", -40, 1.62): 0.75, ("ff", -40, 1.98): 0.27, ("ff", 100, 1.98): 0.32}
+SKEW_NS = 0.1  # the clock may reach the flip-flops this much later than the control block
 
 
 def evaluate(block, values: dict) -> dict:
@@ -92,23 +91,31 @@ def test_a_wider_gate_fails_lvs(tmp_path):
     assert not run_lvs(gds, "control", spice, TECH, tmp_path / "lvs").match
 
 
-def access(tmp_path, flop_ns, *point):
-    parts = [(build(name, tmp_path)[0], name) for name in ("control", "row_low")]
-    return access_timing(CELL, TECH, *parts, ("a0", "a1", "a2"), "low_0", LOADS, REPLICA_CELLS, PERIOD, flop_ns,
-                         tmp_path / "sim", *point)
+def access(tmp_path, flop_ns, high, *point):
+    rows = {f"a{i}": f"row_a{i}" for i in range(3)}, {f"a{i}": f"row_a{i + 3}" for i in range(3)}
+    parts = [(build(name, tmp_path)[0], name, nets) for name, nets in (
+        ("control", {}), ("row_low", rows[0]), ("row_high", rows[1]), ("column_decoder", {f"a{i}": f"col_a{i}" for i in range(2)}))]
+    layout = build_columns(TECH, *bitline_positions(CELL, 4), 1, tmp_path / "columns.gds")
+    parts.append((tmp_path / "columns.gds", layout.name, {"pre_d_b": "pre_b"}))
+    return access_timing(CELL, TECH, parts, LOADS, REPLICA_CELLS, PERIOD, high, flop_ns, tmp_path / "sim", *point)
 
 
 def test_a_late_flip_flop_is_noticed(tmp_path):
-    assert access(tmp_path, 3, "tt", 27, 1.8)["idle"] > 0.9  # the wordline still rises for the access before
+    assert access(tmp_path, 3, PERIOD / 2, "tt", 27, 1.8)["idle"] > 0.9  # the wordline still rises for the access before
 
 
-@pytest.mark.parametrize("corner,temp,vdd", FLOP_NS)
-def test_an_access_keeps_its_order(corner, temp, vdd, tmp_path):
-    m = access(tmp_path, FLOP_NS[corner, temp, vdd], corner, temp, vdd)
-    print(f"control and predecoder extracted, rest schematic, {corner} {temp}C {vdd}V: "
-          + ", ".join(f"{k} {v:.3f}" for k, v in m.items()))
+@pytest.mark.parametrize("corner,temp,vdd,high", [
+    *((*point, 10) for point in FLOP_NS),
+    *((*point, high) for point in (("ss", -40, 1.62), ("ff", -40, 1.98)) for high in (8, 12))])  # the clock is not symmetric
+def test_accesses_return_the_right_data(corner, temp, vdd, high, tmp_path):
+    m = access(tmp_path, FLOP_NS[corner, temp, vdd] + SKEW_NS, high, corner, temp, vdd)
+    print(f"control, decoders and columns extracted, {corner} {temp}C {vdd}V, clock high {high} ns: "
+          + ", ".join(f"{k} {v:.3f}" if isinstance(v, float) else f"{k} {v}" for k, v in m.items()))
+    assert m["read"] == EXPECTED
     assert m["off_before_on"] > 0 and m["on_after_off"] > 0
-    assert m["split"] > 0.1  # twice what the sense amplifier needs, see test_column
-    assert m["sense"] < PERIOD / 2 - 1  # the amplifier needs time before the clock falls
+    # The cell of the test is a mean one. The weakest cell may meet replica cells that are three deviations fast.
+    fast_replica = 1 + 3 * CELL_SPREAD / REPLICA_CELLS ** 0.5
+    assert m["split"] * WEAKEST_CELL / fast_replica > SENSE_NEEDS_V
+    assert m["sense"] < high - 1  # the amplifier needs time before the clock falls
     assert m["write"] > 2
-    assert m["idle"] < 0.1 * vdd and m["se_in_write"] < 0.1 * vdd
+    assert max(m["idle"], m["stray"], m["se_in_write"]) < 0.1 * vdd

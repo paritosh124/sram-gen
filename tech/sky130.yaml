@@ -62,6 +62,7 @@ rules:
   local_space: 0.17               # li.3
   local_contact_end: 0.08         # li.5
   local_via_size: 0.17            # ct.1
+  local_via_space: 0.19           # ct.2
   rail_width: 0.48                # chosen, not a rule
   strap_width: 0.3                # chosen, not a rule
   array_overlap: 0.1              # chosen, not a rule: how far a wire reaches into the array

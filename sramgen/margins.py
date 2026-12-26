@@ -130,7 +130,7 @@ def simulate(b, t, corner: str, points: list, kinds: list, samples: int, mismatc
 
 @dataclass(frozen=True)
 class Margin:
-    point: tuple  # corner, temperature, supply at which it is worst without mismatch
+    point: tuple  # corner, temperature, supply
     nominal: float
     mean: float
     sigma: float
@@ -144,8 +144,9 @@ def spread(values) -> tuple:
     return mean, sigma
 
 
-def worst_margins(b, t, samples: dict, workdir, jobs: int = 4) -> dict:
-    """For each kind, the worst corner point and the spread of `samples[kind]` cells there."""
+def worst_margins(b, t, samples: dict, count: int, workdir, jobs: int = 4) -> dict:
+    """For each kind in `samples`, the spread of `samples[kind]` cells at each of the `count` corner points where a cell
+    without mismatch is worst, the worst first. For `leak`, those are the points where the read current is lowest."""
     points = list(product(t.temps, t.voltages))
     batch = 1000  # cells in one simulation
     with ThreadPoolExecutor(jobs) as pool:
@@ -153,18 +154,17 @@ def worst_margins(b, t, samples: dict, workdir, jobs: int = 4) -> dict:
             lambda corner: simulate(b, t, corner, points, list(KINDS), 1, False, workdir / corner), t.corners)))
         value = {(corner, *point): {kind: v.max() if kind == "leak" else v.min() for kind, v in result.items()}
                  for corner in t.corners for point, result in zip(points, sweep[corner])}
-        worst = {kind: (max if kind == "leak" else min)(value, key=lambda p: value[p][kind]) for kind in KINDS}
-        # What matters is a slow cell against the leakage at the same point
-        worst["leak"] = worst["read"]
+        # What matters about leakage is how it compares with a slow cell at the same point
+        worst = {kind: sorted(value, key=lambda p: value[p]["read" if kind == "leak" else kind])[:count] for kind in samples}
 
         def sample(run):
-            kind, start = run
-            corner, temp, vdd = worst[kind]
+            kind, (corner, temp, vdd), start = run
             return simulate(b, t, corner, [(temp, vdd)], [kind], min(batch, samples[kind] - start), True,
-                            workdir / f"mc_{kind}_{start}", seed=start + 1)[0][kind]
+                            workdir / f"mc_{kind}_{corner}_{temp}_{vdd}_{start}", seed=start + 1)[0][kind]
 
-        runs = [(kind, start) for kind in KINDS for start in range(0, samples[kind], batch)]
-        drawn = {kind: [] for kind in KINDS}
-        for (kind, _), values in zip(runs, pool.map(sample, runs)):
-            drawn[kind].extend(values)
-    return {kind: Margin(worst[kind], float(value[worst[kind]][kind]), *spread(drawn[kind])) for kind in KINDS}
+        runs = [(kind, point, start) for kind in samples for point in worst[kind] for start in range(0, samples[kind], batch)]
+        drawn = {}
+        for (kind, point, _), values in zip(runs, pool.map(sample, runs)):
+            drawn.setdefault((kind, point), []).extend(values)
+    return {kind: [Margin(point, float(value[point][kind]), *spread(drawn[kind, point])) for point in worst[kind]]
+            for kind in samples}

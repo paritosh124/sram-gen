@@ -12,6 +12,8 @@ from .cell import Device, Port, add_pins, draw, fingers, snap
 
 def size(t, name: str) -> tuple:
     """Width, number in parallel and length of a transistor in the technology file."""
+    if name not in t.sizes:
+        raise ValueError(f"the technology file has no size for {name}")
     width, number, *length = t.sizes[name]
     return width, number, length[0] if length else None
 
@@ -148,6 +150,11 @@ def build_columns(t, bitlines: dict, pitch: float, groups: int, out_gds) -> Stac
             elif net in ("out", "din"):
                 net = f"{net}_{g}"
             named.setdefault(net, (snap(x + g * pitch), height))
+        # A name without a pin shape, so no port: only for measurements inside the circuit
+        layer, texttype = t.layers["wire1_label"]
+        for net in ("dbl", "dbr"):
+            x, height = pins[net]
+            top.add(gdstk.Label(f"{net}_{g}", (snap(x + g * pitch), height), layer=layer, texttype=texttype))
     add_pins(top, named, t)
     library = gdstk.Library()
     library.add(top, *top.dependencies(True))

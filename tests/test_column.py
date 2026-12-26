@@ -12,6 +12,7 @@ from sramgen.column import build_columns
 from sramgen.margins import required_sigma, spread
 from sramgen.tech import load_tech
 from sramgen.verify import run_drc, run_lvs, run_magic_drc
+from limits import SENSE_NEEDS_V
 
 TECH = load_tech(Path("tech/sky130.yaml"))
 CELL = load_bitcell(Path("tech/sky130_bitcell.yaml"))
@@ -89,4 +90,4 @@ def test_the_sense_amplifier_sees_the_smallest_difference(corner, temp, vdd, tmp
     print(f"sense amplifier schematic, 200 samples, {corner} {temp}C {vdd}V: mean {1000 * mean:.1f} mV, sigma "
           f"{1000 * sigma:.1f} mV, needs {1000 * needed:.0f} mV")
     assert np.abs(offsets).max() < 0.06, "the sweep is too narrow"
-    assert needed < 0.1  # the least that test_data_goes_in_and_out accepts
+    assert needed < SENSE_NEEDS_V

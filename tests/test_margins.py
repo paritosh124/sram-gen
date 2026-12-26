@@ -8,6 +8,7 @@ from sramgen.margins import FLOOR_V, KINDS, flip_level, required_sigma, simulate
 from sramgen.tech import load_tech
 from sramgen.verify import ToolError
 from sramgen.verify.sim import run_control
+from limits import CELL_SPREAD, WEAKEST_CELL
 
 TECH = load_tech(Path("tech/sky130.yaml"))
 CELL = load_bitcell(Path("tech/sky130_bitcell.yaml"))
@@ -73,14 +74,30 @@ def test_mismatch_and_conditions_reach_the_cell(tmp_path):
         assert np.array_equal(random[kind], again[kind]), "the samples must be repeatable"
 
 
-def test_margins_hold_for_a_whole_memory(tmp_path):
-    m = worst_margins(CELL, TECH, SAMPLES, tmp_path)
-    for kind, r in m.items():
-        print(f"bitcell schematic, {SAMPLES[kind]} samples, {kind} at {r.point}: nominal {r.nominal:.4g}, mean {r.mean:.4g}, "
-              f"sigma {r.sigma:.3g}, mean/sigma {r.mean / r.sigma:.2f}")
-    assert m["snm"].mean > required_sigma(CELLS, 2, 0.99) * m["snm"].sigma
-    assert m["write"].mean > required_sigma(CELLS, 2, 0.99) * m["write"].sigma
-    # The 63 other cells of a column may all hold the opposite value and pull the other bitline low.
-    weakest = m["read"].mean - required_sigma(CELLS, 1, 0.99) * m["read"].sigma
-    print(f"weakest read current {weakest * 1e6:.1f} uA, leakage of {ROWS - 1} cells {(ROWS - 1) * m['leak'].mean * 1e6:.3f} uA")
-    assert weakest > 10 * (ROWS - 1) * m["leak"].mean
+def margins(tmp_path, *kinds) -> dict:
+    """At the three corner points where a cell without mismatch is worst: another one may have the wider spread."""
+    m = worst_margins(CELL, TECH, {kind: SAMPLES[kind] for kind in kinds}, 3, tmp_path)
+    for kind, results in m.items():
+        for r in results:
+            print(f"bitcell schematic, {SAMPLES[kind]} samples, {kind} at {r.point}: nominal {r.nominal:.4g}, mean "
+                  f"{r.mean:.4g}, sigma {r.sigma:.3g}, mean/sigma {r.mean / r.sigma:.2f}")
+    return m
+
+
+def test_noise_margin_holds_for_a_whole_memory(tmp_path):
+    for r in margins(tmp_path, "snm")["snm"]:
+        assert r.mean > required_sigma(CELLS, 2, 0.99) * r.sigma
+
+
+def test_writes_and_reads_hold_for_a_whole_memory(tmp_path):
+    m = margins(tmp_path, "write", "read", "leak")
+    for r in m["write"]:
+        assert r.mean > required_sigma(CELLS, 2, 0.99) * r.sigma
+    for read, leak in zip(m["read"], m["leak"]):
+        weakest = read.mean - required_sigma(CELLS, 1, 0.99) * read.sigma
+        # The 63 other cells of a column may all hold the opposite value and pull the other bitline low.
+        others = (ROWS - 1) * leak.mean
+        print(f"weakest read current at {read.point} {weakest * 1e6:.1f} uA, {weakest / read.mean:.2f} of the mean, "
+              f"leakage of {ROWS - 1} cells {others * 1e6:.3f} uA")
+        assert weakest > 10 * others
+        assert weakest > WEAKEST_CELL * read.mean and read.sigma < CELL_SPREAD * read.mean

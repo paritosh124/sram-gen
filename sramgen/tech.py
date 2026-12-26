@@ -5,6 +5,8 @@ from pathlib import Path
 
 from .data import load
 
+GRID = 0.005  # micrometres, on which every corner has to lie
+
 
 @dataclass(frozen=True)
 class Tech:
@@ -34,8 +36,19 @@ class Tech:
         return Path(os.environ["PDK_ROOT"]) / self.name / relative
 
 
+def _is_size(entry) -> bool:
+    if not isinstance(entry, list) or len(entry) not in (2, 3) or type(entry[1]) is not int or entry[1] < 1:
+        return False
+    lengths = [entry[0], *entry[2:]]
+    return all(type(v) in (int, float) and v > 0 and abs(v / GRID - round(v / GRID)) < 1e-6 for v in lengths)
+
+
 def load_tech(path: Path) -> Tech:
     data = load(path, Tech)
     data["layers"] = {name: tuple(pair) for name, pair in data["layers"].items()}
+    for name, entry in data["sizes"].items():
+        if not _is_size(entry):
+            raise ValueError(f"{path}: sizes: {name} must be [width, number] or [width, number, length] in steps of "
+                             f"{GRID} um, got {entry!r}")
     data["shuttle_deck"] = Path(path).resolve().parent.parent / data["shuttle_deck"]
     return Tech(**data)

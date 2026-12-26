@@ -1,7 +1,8 @@
-"""Timing of one access from the clock to the sense enable.
+"""Accesses to three bitcells, from the clock to the data, with every circuit of the periphery at work.
 
-Netlist: control block and row predecoder extracted with parasitic capacitance; gate and driver of one wordline, precharge
-and bitcells from their schematics; the rest of the macro as capacitors.
+Netlist: control block, decoders and one group of column circuits extracted with parasitic capacitance; gates and drivers
+of two wordlines, the precharge of the replica bitline and the bitcells from their schematics; the rest of the macro as
+capacitors. No wire resistance.
 """
 from .characterize_array import _pwl
 from .circuits.column import column_circuit
@@ -10,77 +11,132 @@ from .verify import run_sim
 from .verify.common import make_dir
 from .verify.lvs import extract, subcircuit_ports
 
-CYCLES = (("read", 1, 0), ("idle", 0, 0), ("write", 1, 1), ("read_again", 1, 0))  # name, cs, we
+# Row, column and the value stored at the start. Between the first two every bit of the row address changes, between the
+# last two every bit of the column address.
+CELLS = ((0, 0, 0), (63, 0, 1), (63, 3, 1))
+# What happens, cs, we, cell, data input. Each value read is the opposite of the one that crossed the data lines before.
+ACCESSES = (("write", 1, 1, 0, 1), ("write", 1, 1, 1, 0), ("read", 1, 0, 0, 0), ("idle", 0, 0, 0, 0),
+            ("read", 1, 0, 1, 1), ("read", 1, 0, 2, 0))
+EXPECTED = [1, 0, 1]  # what the reads return
 
 
-def access_timing(b, t, control: tuple, predecoder: tuple, address: tuple, line: str, loads: dict, replica_cells: int,
-                  period: float, flop_ns: float, workdir, corner, temp, vdd) -> dict:
-    """Run CYCLES with the clock high for half of each. `control` and `predecoder` are (gds, name); `address` holds the
-    address pins of the predecoder, all low, and `line` is the output that then rises. `loads` maps nets to fF. `cs` and
-    `we` change `flop_ns` after the clock, like the outputs of flip-flops.
+def _steps(net: str, changes: list, vdd: float) -> str:
+    """A source that has each (time in ns, bit) of `changes` from that time on, and the first bit before."""
+    points, last = [f"0 {vdd * changes[0][1]:g}"], changes[0][1]
+    for at, bit in changes[1:]:
+        points += [f"{at:g}n {vdd * last:g}", f"{at + 0.1:g}n {vdd * bit:g}"]
+        last = bit
+    return f"v{net} {net} 0 pwl({' '.join(points)})"
 
-    Times in ns, measured at half the supply unless said otherwise:
+
+def access_timing(b, t, parts: list, loads: dict, replica_cells: int, period: float, high: float, flop_ns: float, workdir,
+                  corner, temp, vdd) -> dict:
+    """Run ACCESSES with the clock high for `high` of each `period`, in ns.
+
+    `parts` holds (gds, name, {port: net}) of control block, decoders and column circuits. Their nets are clk, cs, we,
+    row_a0 to row_a5, col_a0, col_a1, din_0, out_0, and those between them. cs, we, address and data input change
+    `flop_ns` after the clock, like the outputs of flip-flops. `loads` maps nets to fF.
+
+    Times in ns, measured at half the supply unless said otherwise, each the worst of all accesses:
     off_before_on: precharge 90 % off until the wordline reaches 10 %. sense: clock to sense enable.
-    split: bitline difference in volts when the sense enable rises. on_after_off: wordline down to 10 % until the
-    precharge is 10 % on. idle: highest wordline or enable in volts while not selected, and lowest `pre_b` misses.
-    write: how long wordline and write enable overlap. se_in_write: highest sense enable during a write, in volts.
+    split: difference of the data lines in volts when the sense enable rises, positive if it is the right way round.
+    on_after_off: wordline down to 10 % until the precharge is 10 % on. write: how long wordline and write enable overlap.
+    idle: highest voltage on a wordline or enable while nothing is selected. stray: the same for the wordline of the
+    other row in every access. se_in_write: highest sense enable during a write. read: the bits at the output.
     """
     workdir = make_dir(workdir)
     lines = ["access", f'.lib "{t.pdk_path(t.model_lib)}" {corner}', f".temp {temp}", f"vdd vdd 0 {vdd}",
              f'.include "{b.sim_netlist(workdir)}"']
-    for i, (gds, name) in enumerate((control, predecoder)):
+    columns = None
+    for i, (gds, name, nets) in enumerate(parts):
         netlist = extract(gds, name, t, workdir / str(i), capacitance=True)
-        lines += [f'.include "{netlist}"', f"x{name} {' '.join(subcircuit_ports(netlist, name))} {name}"]
+        ports = [nets.get(port, port) for port in subcircuit_ports(netlist, name)]
+        lines += [f'.include "{netlist}"', f"x{name} {' '.join(ports)} {name}"]
+        columns = name if "out_0" in ports else columns
     column_circuit(t, 1, workdir)
     row_circuit(t, 4, workdir)
     lines += [f'.include "{workdir / part}.spice"' for part in ("precharge", "row_nand", "row_drive")]
-    lines += [f"xnand {line} vdd wlb vdd 0 row_nand", "xdrive wlb wl vdd 0 row_drive",
-              "xprecharge pre_b bl br rbl rbr n4 n5 n6 n7 vdd precharge",
-              *(f"v{pin} {pin} 0 0" for pin in address), *(f"cl{net} {net} 0 {load}f" for net, load in loads.items()),
-              *(f"cb{net} {net} 0 {b.bitline_load_ff}f" for net in ("bl", "br", "rbl", "rbr", "n4", "n5", "n6", "n7"))]
-    start = []
-    for i in range(1 + replica_cells):
-        nets = {"power": "vdd", "well_power": "vdd", "ground": "0", "well_ground": "0", "wordline": "wl",
-                "bitline": "rbl" if i else "bl", "bitline_bar": "rbr" if i else "br"}
-        lines.append(f"xcell{i} {' '.join(nets[b.roles[port]] for port in b.ports)} {b.name}")
-        start += [f"v(xcell{i}.{b.storage[0]})=0", f"v(xcell{i}.{b.storage[1]})={vdd}"]
-    begin = {name: period * (i + 0.5) for i, (name, _, _) in enumerate(CYCLES)}
-    lines.append(f"vclk clk 0 {_pwl([(at, at + period / 2) for at in begin.values()], vdd)}")
-    for net, position in (("cs", 1), ("we", 2)):
-        on = [(begin[c[0]] + flop_ns, begin[c[0]] + flop_ns + period - 0.1) for c in CYCLES if c[position]]
-        merged = []
-        for a, z in on:
-            if merged and a - merged[-1][1] < 0.2:
-                merged[-1] = (merged[-1][0], z)
-            else:
-                merged.append((a, z))
-        lines.append(f"v{net} {net} 0 {_pwl(merged, vdd)}")
-    half, low, high = vdd / 2, 0.1 * vdd, 0.9 * vdd
+    lines += [f"cl{net} {net} 0 {load}f" for net, load in loads.items() if net != "wl"]
+    bitlines = [f"{side}_{c}" for c in range(4) for side in ("bl", "br")]
+    replica = ["rbl", "rbr", *(f"n{i}" for i in range(6))]
+    lines += [f"xprecharge pre_b {' '.join(replica)} vdd precharge",
+              *(f"cb{net} {net} 0 {b.bitline_load_ff}f" for net in (*bitlines, *replica))]
 
-    def when(name, net, level, edge, cycle, shift=0.0):
-        at = begin[cycle] + shift
-        lines.append(f".meas tran {name} when v({net})={level:g} {edge}=1 td={at:g}n")
+    start, rows = [], sorted({row for row, _, _ in CELLS})
 
-    for cycle in ("read", "read_again"):
-        when(f"pre_{cycle}", "pre_b", high, "rise", cycle)
-        when(f"wl_{cycle}", "wl", low, "rise", cycle)
-        when(f"se_{cycle}", "se", half, "rise", cycle)
-        lines.append(f".meas tran split_{cycle} find par('v(br)-v(bl)') when v(se)={half:g} rise=1 td={begin[cycle]:g}n")
-        when(f"wloff_{cycle}", "wl", low, "fall", cycle, period / 2)
-        when(f"preon_{cycle}", "pre_b", high, "fall", cycle, period / 2)
-    when("won", "we_b", low, "fall", "write")
-    when("woff", "wl", high, "fall", "write", period / 2)
-    a, z = begin["idle"] + 0.1, begin["idle"] + period
-    for net in ("wl", "se"):
-        lines.append(f".meas tran idle_{net} max v({net}) from={a:g}n to={z:g}n")
-    lines.append(f".meas tran idle_we min v(we_b) from={a:g}n to={z:g}n")
-    lines.append(f".meas tran write_se max v(se) from={begin['write']:g}n to={begin['write'] + period:g}n")
-    lines += [".ic " + " ".join(start), f".tran 20p {(len(CYCLES) + 0.5) * period}n", ".end"]
-    m = run_sim("\n".join(lines) + "\n", workdir, [f"v({n})" for n in ("clk", "pre_b", "wl", "bl", "br", "rbl", "se", "we_b")])
-    reads = ("read", "read_again")
-    return {"off_before_on": min(m[f"wl_{c}"] - m[f"pre_{c}"] for c in reads) * 1e9,
-            "sense": max(m[f"se_{c}"] - begin[c] * 1e-9 for c in reads) * 1e9,
-            "split": min(m[f"split_{c}"] for c in reads),
-            "on_after_off": min(m[f"preon_{c}"] - m[f"wloff_{c}"] for c in reads) * 1e9,
-            "idle": max(m["idle_wl"], m["idle_se"], vdd - m["idle_we"]),
-            "write": (m["woff"] - m["won"]) * 1e9, "se_in_write": m["write_se"]}
+    def cell(name, wordline, one, other, bit):
+        nets = {"power": "vdd", "well_power": "vdd", "ground": "0", "well_ground": "0", "wordline": wordline,
+                "bitline": one, "bitline_bar": other}
+        lines.append(f"x{name} {' '.join(nets[b.roles[port]] for port in b.ports)} {b.name}")
+        start.extend(f"v(x{name}.{node})={vdd * value}" for node, value in zip(b.storage, (bit, 1 - bit)))
+
+    for row in rows:
+        lines += [f"xnand{row} low_{row % 8} high_{row // 8} wlb{row} vdd 0 row_nand",
+                  f"xdrive{row} wlb{row} wl{row} vdd 0 row_drive", f"cwl{row} wl{row} 0 {loads['wl']}f"]
+        for i in range(replica_cells):
+            cell(f"replica{row}_{i}", f"wl{row}", "rbl", "rbr", 0)
+    for i, (row, column, bit) in enumerate(CELLS):
+        cell(f"cell{i}", f"wl{row}", f"bl_{column}", f"br_{column}", bit)
+
+    begin = [period * (i + 0.5) for i in range(len(ACCESSES))]
+    end = begin[-1] + period
+    lines.append(f"vclk clk 0 {_pwl([(at, at + high) for at in begin], vdd)}")
+
+    def drive(net, bit):
+        """`bit` of every access, from `flop_ns` after its clock edge."""
+        lines.append(_steps(net, [(0, 0), *((at + flop_ns, bit(access)) for at, access in zip(begin, ACCESSES))], vdd))
+
+    drive("cs", lambda access: access[1])
+    drive("we", lambda access: access[2])
+    drive("din_0", lambda access: access[4])
+    for i in range(6):
+        drive(f"row_a{i}", lambda access: CELLS[access[3]][0] >> i & 1)
+    for i in range(2):
+        drive(f"col_a{i}", lambda access: CELLS[access[3]][1] >> i & 1)
+
+    half, low, top = vdd / 2, 0.1 * vdd, 0.9 * vdd
+    results = {key: [] for key in ("off_before_on", "sense", "split", "on_after_off", "write", "idle", "stray", "se_in_write",
+                                   "read")}
+    names = iter(range(1000))
+
+    def meas(text) -> str:
+        name = f"m{next(names)}"
+        lines.append(f".meas tran {name} {text}")
+        return name
+
+    def when(net, level, edge, at) -> str:
+        return meas(f"when v({net})={level:g} {edge}=1 td={at:g}n")
+
+    def highest(net, at, z) -> str:
+        return meas(f"max v({net}) from={at:g}n to={z:g}n")
+
+    for at, (kind, _, _, chosen, _) in zip(begin, ACCESSES):
+        row, fall, z = CELLS[chosen][0], at + high, at + period
+        if kind == "idle":
+            results["idle"] += [(highest(net, at + 0.1, z), 0) for net in (*(f"wl{r}" for r in rows), "se", "pre_b")]
+            results["idle"].append((meas(f"min v(we_b) from={at + 0.1:g}n to={z:g}n"), vdd))
+            continue
+        results["off_before_on"].append((when(f"wl{row}", low, "rise", at), when("pre_b", top, "rise", at)))
+        results["on_after_off"].append((when("pre_b", top, "fall", fall), when(f"wl{row}", low, "fall", fall)))
+        results["stray"] += [(highest(f"wl{r}", at + 0.1, z), 0) for r in rows if r != row]
+        if kind == "write":
+            results["write"].append((when(f"wl{row}", top, "fall", fall), when("we_b", low, "fall", at)))
+            results["se_in_write"].append((highest("se", at + 0.1, z), 0))
+            continue
+        bit = EXPECTED[len(results["read"])]
+        results["sense"].append((when("se", half, "rise", at), at * 1e-9))
+        one, other = (f"v(x{columns}.{net}_0)" for net in (("dbl", "dbr") if bit else ("dbr", "dbl")))
+        results["split"].append((meas(f"find par('{one}-{other}') when v(se)={half:g} rise=1 td={at:g}n"), 0))
+        results["read"].append(meas(f"find v(out_0) at={fall - 0.1:g}n"))
+    lines += [".ic " + " ".join(start), f".tran 20p {end:g}n", ".end"]
+    m = run_sim("\n".join(lines) + "\n", workdir, [f"v({net})" for net in (
+        "clk", "pre_b", *(f"wl{r}" for r in rows), "bl_0", "br_0", "rbl", "se", "we_b", "out_0")])
+
+    out = {"read": [1 if m[name] > top else 0 if m[name] < low else None for name in results.pop("read")]}
+    for key, pairs in results.items():
+        values = [m[name] - (m[other] if isinstance(other, str) else other) for name, other in pairs]
+        if key in ("idle", "stray", "se_in_write"):
+            out[key] = max(abs(v) for v in values)
+        else:
+            out[key] = (max if key == "sense" else min)(values) * (1 if key == "split" else 1e9)
+    return out

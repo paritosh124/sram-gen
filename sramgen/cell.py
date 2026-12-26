@@ -10,7 +10,7 @@ from math import floor
 
 import gdstk
 
-GRID = 0.005  # micrometres
+from .tech import GRID
 
 
 @dataclass(frozen=True)
@@ -132,6 +132,8 @@ def draw(name: str, top: list, bottom: list, t, supplies: tuple = ("vdd", "gnd")
     if any((d.length or 0) > longest for d in (*top, *bottom) if d):
         raise ValueError(f"{name}: a gate longer than {longest:g} does not fit between its contacts")
 
+    if not any((*top, *bottom)):
+        raise ValueError(f"{name}: no transistors")
     rows = {side: _place(devices) for side, devices in (("top", top), ("bottom", bottom)) if any(devices)}
     last = max(contacts[-1][0] for contacts, _, _ in rows.values()) * pitch
     edge = snap(size / 2 + r["tap_contact_end"] + r["tap_edge"])  # needed beyond the outer contact columns
@@ -162,6 +164,8 @@ def draw(name: str, top: list, bottom: list, t, supplies: tuple = ("vdd", "gnd")
     reach = max(size / 2 + r["wire1_contact_end"], r["via1_size"] / 2 + r["wire1_via1_end"])
     spans, single = {}, set()
     for net, used in columns.items():
+        if any(column + 1 in used for column in used) and pitch - r["local_via_size"] < r["local_via_space"] - 1e-9:
+            raise ValueError(f"{name}: {net} needs vias in neighbouring columns, which is too close")
         x = [column * pitch for column in used] + ([ports[net].x] if ports.get(net) else [])
         low, high = (x0, x1) if net in through else (min(x) - reach, max(x) + reach)
         if net not in through and span and (low < x0 + r["wire1_space"] / 2 - 1e-9 or high > x1 - r["wire1_space"] / 2 + 1e-9):

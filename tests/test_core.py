@@ -2,17 +2,20 @@ from dataclasses import replace
 from itertools import product
 from pathlib import Path
 
+import gdstk
 import pytest
 
 from sramgen.array import wordline_positions
 from sramgen.assemble import assemble
 from sramgen.bitcell import load_bitcell
+from sramgen.characterize_array import port_load
 from sramgen.characterize_core import operate_core, wordline_timing
 from sramgen.circuits.core import core_circuit
 from sramgen.circuits.row import row_circuit
 from sramgen.row import build_rows, predecode_lines
 from sramgen.tech import load_tech
 from sramgen.verify import run_drc, run_lvs, run_magic_drc
+from limits import LOADS
 
 TECH = load_tech(Path("tech/sky130.yaml"))
 CELL = load_bitcell(Path("tech/sky130_bitcell.yaml"))
@@ -72,6 +75,15 @@ def test_a_smaller_driver_fails_lvs(tmp_path):
     assert not run_lvs(gds, layout.name, spice, TECH, tmp_path / "lvs").match
 
 
+@pytest.mark.parametrize("line", ["low_0", "high_7"])
+def test_the_assumed_predecoder_load_covers_64_rows(line, tmp_path):
+    gds, _, layout = rows_only(tmp_path, 64)
+    levels = {f"{side}_{i}": 0 for side in ("low", "high") for i in range(8) if f"{side}_{i}" != line}
+    load = port_load(TECH, gds, layout.name, line, levels, tmp_path / "sim", *TECH.nominal) * 1e15
+    print(f"extracted load of {line} tt 27C 1.8V: {load:.0f} fF for 64 rows")
+    assert 0.5 * LOADS[line] < load < LOADS[line]
+
+
 @pytest.mark.parametrize("deck", ["pdk", "shuttle"])
 def test_core_is_drc_clean(deck, tmp_path):
     gds, _, made = core(tmp_path, 8, 8)
@@ -79,6 +91,19 @@ def test_core_is_drc_clean(deck, tmp_path):
     ours = [v for v in result.violations if not CELL.allows(v)]
     print(deck, len(result.violations), len(ours), sorted({v.rule for v in ours}), [(v.rule, v.bbox, v.cell) for v in ours[:8]])
     assert not ours
+
+
+def test_the_well_ring_is_the_only_thing_magic_misses_around_the_core(tmp_path):
+    """Magic also checks the wells around the array. The ring of n-well that they need comes with the macro."""
+    gds, _, made = core(tmp_path, 8, 8)
+    inside = 0.5  # um; Magic does not accept the foundry cells themselves
+    boxes = gdstk.read_gds(gds)
+    array = next(r for c in boxes.cells if c.name == made.name for r in c.references if r.cell.name == made.array)
+    (x0, y0), (x1, y1) = array.bounding_box()
+    rules = {v.rule for v in run_magic_drc(gds, made.name, TECH, tmp_path).violations
+             if not (x0 + inside < v.bbox[0] and v.bbox[2] < x1 - inside and y0 + inside < v.bbox[1] and v.bbox[3] < y1 - inside)}
+    print(sorted(rules))
+    assert rules and all("nwell.5" in rule or "nwell.7" in rule for rule in rules)
 
 
 def test_core_matches_schematic(tmp_path):

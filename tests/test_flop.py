@@ -6,7 +6,7 @@ import pytest
 from sramgen.flop import build_flops, clock_to_output, flop_circuit, load_flop
 from sramgen.tech import load_tech
 from sramgen.verify import run_drc, run_lvs, run_magic_drc
-from test_logic import FLOP_NS
+from limits import FLOP_NS
 
 TECH = load_tech(Path("tech/sky130.yaml"))
 FLOP = load_flop(Path("tech/sky130_flop.yaml"))

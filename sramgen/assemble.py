@@ -43,6 +43,8 @@ def assemble(b, t, rows: int, cols: int, workdir, out_gds) -> Assembly:
         cell = next(c for c in source.cells if c.name == layout.name)
         # One name per net, at the top. A second one would hide a missing connection between two parts.
         for label in cell.labels:
+            if label.text not in layout.pins:
+                continue  # inside the part only
             net = SUPPLIES[part].get(label.text, label.text)
             if net not in named:
                 named.add(net)
