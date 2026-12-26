@@ -16,6 +16,12 @@ def program(rows) -> list:
             ("write", last, 0b01), ("read", last, None), ("read", first, None), ("read", neighbour, None)]
 
 
+def short_program(rows) -> list:
+    """For the slow netlist with wire resistance: opposite words at both ends of the array, every address bit changes."""
+    first, last = 0, 4 * rows - 1
+    return [("write", first, 0b01), ("write", last, 0b10), ("read", first, None), ("read", last, None)]
+
+
 def test_what_the_program_should_show():
     assert expected_reads(program(16)) == [None, None, None, 0b01, 0b10, 0b10, 0b10, 0b10, 0b10, 0b01, 0b11, 0b10]
 
@@ -28,7 +34,7 @@ POINTS = [(16, "tt", 27, 1.8), (16, "ss", -40, 1.62), (16, "fs", 100, 1.62), (16
 @pytest.mark.parametrize("rows,corner,temp,vdd", POINTS)
 def test_memory_returns_what_was_written(rows, corner, temp, vdd, wires, tmp_path):
     gds, _, made = build(tmp_path, rows)
-    operations = program(rows)
+    operations = (short_program if wires == "resistance" else program)(rows)
     held, delay = operate_macro(TECH, gds, made.name, operations, PERIOD, tmp_path / "sim", corner, temp, vdd,
                                 resistance=wires == "resistance")
     print(f"macro {made.name} extracted with {wires}, {corner} {temp}C {vdd}V, {PERIOD} ns: clock to output {delay:.2f} ns, dout {held}")

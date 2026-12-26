@@ -10,20 +10,20 @@ FATAL = re.compile(r"^.*(?:non-existent node|timestep too small|aborted).*$", re
 MEASURE = re.compile(r"^(\w+)\s*=\s*([-+0-9.eE]+)", re.M)
 
 
-def _run(deck: str, workdir: Path) -> str:
-    (workdir / ".spiceinit").write_text("set ngbehavior=hsa\nset ng_nomodcheck\n")
+def _run(deck: str, workdir: Path, limit: int = 900, threads: int = 1) -> str:
+    (workdir / ".spiceinit").write_text(f"set ngbehavior=hsa\nset ng_nomodcheck\nset num_threads={threads}\n")
     (workdir / "deck.spice").write_text(deck)
-    out = run_tool(["ngspice", "-b", "deck.spice"], workdir)
+    out = run_tool(["ngspice", "-b", "deck.spice"], workdir, timeout=limit)
     problem = FATAL.search(out)
     if problem:
         raise ToolError(f"ngspice: {problem.group(0).strip()}")
     return out
 
 
-def run_sim(deck: str, workdir: Path, waves: list = ()) -> dict:
+def run_sim(deck: str, workdir: Path, waves: list = (), limit: int = 900, threads: int = 1) -> dict:
     """Run a deck in batch mode and return its .meas results by name.
 
-    The vectors in `waves` are kept in waves.raw, which ngspice can plot, and in waves.txt.
+    The vectors in `waves` are kept in waves.raw, which ngspice can plot, and in waves.txt. `limit` is in seconds.
     """
     workdir = make_dir(workdir)
     if waves:
@@ -32,7 +32,7 @@ def run_sim(deck: str, workdir: Path, waves: list = ()) -> dict:
     names = [n.lower() for n in re.findall(r"^\.meas\s+\w+\s+(\w+)", deck, re.M | re.I)]
     if not names:
         raise ToolError("deck has no .meas statement")
-    out = _run(deck, workdir)
+    out = _run(deck, workdir, limit, threads)
     found = {name: float(value) for name, value in MEASURE.findall(out) if name in names}
     missing = [n for n in names if n not in found]
     if missing:

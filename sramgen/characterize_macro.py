@@ -27,7 +27,8 @@ def expected_reads(operations: list) -> list:
 
 
 def operate_macro(t, gds, top: str, operations: list, period: float, workdir, corner, temp, vdd, setup: float = 1.0,
-                  hold: float = 0.5, resistance: bool = False) -> tuple:
+                  hold: float = 0.5, resistance: bool = False,
+                  limit: int = 900, threads: int = 1) -> tuple:
     """Run ("write", address, word), ("read", address, None) and ("idle", None, None), one in each clock cycle.
 
     Every input has its value only from `setup` before the rising clock edge until `hold` after it, and the opposite one
@@ -42,7 +43,9 @@ def operate_macro(t, gds, top: str, operations: list, period: float, workdir, co
     words = sum(port.startswith("dout_") for port in ports)
     edges = [RAMP + period * (i + 1) for i in range(len(operations))]
     end = edges[-1] + period
-    lines = ["macro", f'.lib "{t.pdk_path(t.model_lib)}" {corner}', f'.include "{netlist}"', f".temp {temp}",
+    # The default solver takes more than four times as long with wire resistance
+    lines = ["macro", *([".options klu"] if resistance else []), f'.lib "{t.pdk_path(t.model_lib)}" {corner}',
+             f'.include "{netlist}"', f".temp {temp}",
              f"vdd vdd 0 pwl(0 0 {RAMP}n {vdd})", f"vclk clk 0 {_pwl([(e, e + period / 2) for e in edges], vdd)}",
              *(f"cout{i} dout_{i} 0 {OUT_LOAD_FF}f" for i in range(words)), f"xmacro {' '.join(ports)} {top}"]
 
@@ -69,8 +72,10 @@ def operate_macro(t, gds, top: str, operations: list, period: float, workdir, co
             before = shown[i - 1] if i else None
             if kind == "read" and before is not None and (before ^ shown[i]) >> bit & 1:
                 lines.append(f".meas tran delay_{i}_{bit} when v(dout_{bit})={vdd / 2:g} cross=1 td={edge:g}n")
-    lines += [f".tran 50p {end:g}n uic", ".end"]
-    m = run_sim("\n".join(lines) + "\n", workdir, [f"v({port})" for port in ports if port not in ("vdd", "gnd")])
+    waves = [f"v({port})" for port in ports if port not in ("vdd", "gnd")]
+    # Without .save, ngspice keeps the waveform of every node
+    lines += [f".save {' '.join(waves)}", f".tran 50p {end:g}n uic", ".end"]
+    m = run_sim("\n".join(lines) + "\n", workdir, waves, limit, threads)
 
     def level(i, bit):
         return 1 if m[f"min_{i}_{bit}"] > 0.9 * vdd else 0 if m[f"max_{i}_{bit}"] < 0.1 * vdd else None
