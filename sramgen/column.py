@@ -10,9 +10,6 @@ import gdstk
 from .cell import Device, Port, add_pins, draw, fingers, snap
 
 
-_SIDEWAYS = ("pre_b", "pre_d_b", "se", "we_b")  # controls that run through all groups, besides the selects
-
-
 def size(t, name: str) -> tuple:
     """Width, number in parallel and length of a transistor in the technology file."""
     if name not in t.sizes:
@@ -62,7 +59,7 @@ def mux(t, bitlines: dict, data: dict, span: tuple):
     return draw("mux", rows["p"], rows["n"], t, ports=ports, span=span, through=selects)
 
 
-def sense(t, data: dict, outputs: dict, span: tuple):
+def sense(t, data: dict, outputs: dict, enable: float, span: tuple):
     """A latch that follows the data lines until `se` rises and then decides. `out` is high for a stored 1, `out_b` for a
     stored 0, and both are low while `se` is."""
     n, p, along = _single(t, "sense_n"), _single(t, "sense_p"), _single(t, "sense_pass")
@@ -77,10 +74,11 @@ def sense(t, data: dict, outputs: dict, span: tuple):
               *fingers("se", "tail", "gnd", width, number, length), None, None, None,
               out_n("s_b", "out", "gnd"), out_n("s", "gnd", "out_b")]
     ports = {net: Port(x, True, True) for net, x in data.items()} | {net: Port(x, down=True) for net, x in outputs.items()}
+    ports["se"] = Port(enable, down=True)
     return draw("sense", top, bottom, t, ports=ports, span=span, through=("pre_d_b", "se"))
 
 
-def hold(t, outputs: dict, held: float, span: tuple):
+def hold(t, outputs: dict, enable: float, held: float, span: tuple):
     """Keeps the last read on `dout`: two NAND gates set or reset the other two, but only while `se` is high."""
     n, p = _single(t, "hold_n"), _single(t, "hold_p")
     top = [p("out", "vdd", "set_b"), p("se", "set_b", "vdd"), p("se", "vdd", "reset_b"), p("out_b", "reset_b", "vdd"), None,
@@ -89,7 +87,7 @@ def hold(t, outputs: dict, held: float, span: tuple):
     bottom = [n("out", "set_b", "x0"), n("se", "x0", "gnd"), n("se", "gnd", "x1"), n("out_b", "x1", "reset_b"), None,
               n("set_b", "q", "x2"), n("q_b", "x2", "gnd"), n("q", "gnd", "x3"), n("reset_b", "x3", "q_b"), None,
               *fingers("q_b", "gnd", "dout", *size(t, "hold_out_n"))]
-    ports = {net: Port(x, up=True) for net, x in outputs.items()} | {"dout": Port(held, down=True)}
+    ports = {net: Port(x, up=True) for net, x in outputs.items()} | {"se": Port(enable, up=True), "dout": Port(held, down=True)}
     return draw("hold", top, bottom, t, ports=ports, span=span, through=("se",))
 
 
@@ -113,7 +111,6 @@ class StackLayout:
     name: str
     far: float  # the edge away from the array; the edge at the array is at 0
     pins: dict
-    edge: list = ()  # (net, position) of each wire of the first metal that ends at the side of the layout
 
 
 def build_columns(t, bitlines: dict, pitch: float, groups: int, out_gds) -> StackLayout:
@@ -126,7 +123,7 @@ def build_columns(t, bitlines: dict, pitch: float, groups: int, out_gds) -> Stac
     ends = [*bitlines[2::2], pitch + bitlines[0]]
     slots = [snap(low + (high - low) * part / 3) for low, high in zip(bitlines[1::2], ends) for part in (1, 2)]
     vertical = dict(zip(("out", "vdd", "dbl", "gnd", "vdd_2", "dbr", "din", "gnd_2"), slots))
-    vertical |= {"out_b": bitlines[2], "dout": bitlines[4]}  # below the mux the places of the bitlines are free
+    vertical |= {"out_b": bitlines[2], "dout": bitlines[4], "se": bitlines[7]}  # below the mux the places of the bitlines are free
 
     # The widest circuit, with 26 grid columns, decides where the first contact column is
     widest = 26 * (t.rules["local_width"] + t.rules["local_space"])
@@ -134,21 +131,18 @@ def build_columns(t, bitlines: dict, pitch: float, groups: int, out_gds) -> Stac
     at = {net: snap(x - start) for net, x in (*zip(names, bitlines), *vertical.items())}
     lines, data, span = {net: at[net] for net in names}, {net: at[net] for net in ("dbl", "dbr")}, (-start, pitch - start)
     outputs = {net: at[net] for net in ("out", "out_b")}
-    cells = [precharge(t, lines, span), mux(t, lines, data, span), sense(t, data, outputs, span),
-             hold(t, outputs, at["dout"], span), write(t, data, at["din"], span)]
+    cells = [precharge(t, lines, span), mux(t, lines, data, span), sense(t, data, outputs, at["se"], span),
+             hold(t, outputs, at["se"], at["dout"], span), write(t, data, at["din"], span)]
     passing = {3: ("dbl", "dbr"), 4: ("dout",)}  # nets that only cross a cell
 
-    group, y, pins, rails, edge = gdstk.Cell("column_group"), 0.0, {}, [], []
+    group, y, pins, rails = gdstk.Cell("column_group"), 0.0, {}, []
     for i, layout in enumerate(cells):
         flipped = i == 0  # the rail of the precharge joins that of the mux, and so do their wells
         origin = y + layout.bottom if flipped else y - layout.top
         turn = -1 if flipped else 1
         group.add(gdstk.Reference(layout.cell, (start, origin), x_reflection=flipped))
         for net, (x, height) in layout.pins.items():
-            point = snap(x + start), snap(origin + turn * height)
-            pins.setdefault(net, point)
-            if net in _SIDEWAYS or net.startswith("sel_"):
-                edge.append((net, point[1]))
+            pins.setdefault(net, (snap(x + start), snap(origin + turn * height)))
         rails += [(net, snap(origin + turn * height)) for net, height in layout.rails.items()]
         for net in passing.get(i, ()):
             _wire(group, t, vertical[net], y, snap(y - layout.top + layout.bottom), t.rules["wire2_width"])
@@ -183,7 +177,7 @@ def build_columns(t, bitlines: dict, pitch: float, groups: int, out_gds) -> Stac
     library = gdstk.Library()
     library.add(top, *top.dependencies(True))
     library.write_gds(out_gds)
-    return StackLayout(top.name, y, named, edge)
+    return StackLayout(top.name, y, named)
 
 
 def _wire(cell, t, x: float, y0: float, y1: float, width: float) -> None:

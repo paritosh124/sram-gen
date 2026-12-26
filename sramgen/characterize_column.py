@@ -103,7 +103,7 @@ def sense_offsets(t, circuit, corner, temp, vdd, samples: int, workdir, jobs: in
         for net, level in (("dbl", np.minimum(inputs, 0)), ("dbr", -np.maximum(inputs, 0))):
             points = [f"{at:g}n {vdd + v:g}" for i, v in enumerate(level) for at in (i * period + 0.01, (i + 1) * period)]
             lines.append(f"v{net} {net} 0 pwl({' '.join(points)})")
-        lines += [f"xs{i} vdd se dbl dbr out{i} vdd 0 sense" for i in range(count)]
+        lines += [f"xs{i} vdd se dbl dbr out{i} outb{i} vdd 0 sense" for i in range(count)]
         end = len(inputs) * period * 1e-9
         table = run_control("\n".join(lines), [f"tran 50p {end}", "wrdata out.txt " + " ".join(f"v(out{i})" for i in range(count))],
                             {"out.txt": end}, workdir / str(job))["out.txt"]
