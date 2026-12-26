@@ -33,17 +33,24 @@ def _write(path, *tops):
     return path
 
 
+# One deliberate error per rule group of the DRC deck, all near x = 5 um.
+DRC_ERRORS = {
+    "spacing": [((5, 0), (5.3, 0.3), 68), ((5.35, 0), (5.65, 0.3), 68)],
+    "poly width": [((5, 0), (5.1, 1), 66)],
+    "off grid": [((5.002, 0), (5.502, 0.5), 68)],
+}
+
+
 @pytest.fixture
 def drc_gds(tmp_path):
-    """Tap cell abutted to an inverter. bad=True adds two met1 shapes 0.05 um apart."""
-    def make(bad=False):
+    """Tap cell abutted to an inverter, plus the shapes of one entry of DRC_ERRORS."""
+    def make(error=None):
         cells = _cells()
         top = gdstk.Cell("fixture")
         top.add(gdstk.Reference(cells[TAP], (0, 0)), gdstk.Reference(cells[INV], (0.46, 0)))
-        if bad:
-            top.add(gdstk.rectangle((5, 0), (5.3, 0.3), layer=68, datatype=20))
-            top.add(gdstk.rectangle((5.35, 0), (5.65, 0.3), layer=68, datatype=20))
-        return _write(tmp_path / f"fix_{int(bad)}.gds", top)
+        for low, high, layer in DRC_ERRORS.get(error, []):
+            top.add(gdstk.rectangle(low, high, layer=layer, datatype=20))
+        return _write(tmp_path / "fixture.gds", top)
     return make
 
 
@@ -64,5 +71,29 @@ def inv_netlist(tmp_path):
             body = head + "\n" + rest
         path = tmp_path / f"inv_{int(swapped)}.spice"
         path.write_text(body + "\n")
+        return path
+    return make
+
+
+@pytest.fixture
+def parent_gds(tmp_path):
+    """A cell that only contains the inverter, with the inverter's pins brought to its own level."""
+    inv = _cells()[INV]
+    top = gdstk.Cell("parent")
+    top.add(gdstk.Reference(inv, (0, 0)), *(label.copy() for label in inv.labels if label.text != INV))
+    return _write(tmp_path / "parent.gds", top)
+
+
+@pytest.fixture
+def parent_netlist(tmp_path, inv_netlist):
+    """Schematic of `parent`. resized=True makes the NMOS of the inverter wider than drawn."""
+    def make(resized=False):
+        text = inv_netlist().read_text()
+        ports = re.search(rf"^\.subckt {INV} (.*)$", text, re.M | re.I).group(1)
+        if resized:
+            text, count = re.subn(r"(nfet_01v8\b.*?\bw=)[\d.]+", r"\g<1>900000", text, flags=re.I)
+            assert count == 1
+        path = tmp_path / f"parent_{int(resized)}.spice"
+        path.write_text(f"{text}.subckt parent {ports}\nx0 {ports} {INV}\n.ends\n")
         return path
     return make

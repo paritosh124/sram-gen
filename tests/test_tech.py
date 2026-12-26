@@ -24,6 +24,20 @@ def test_missing_key_is_named(tmp_path):
         load_tech(p)
 
 
+def test_unknown_key_is_named(tmp_path):
+    p = tmp_path / "bad.yaml"
+    p.write_text(Path("tech/sky130.yaml").read_text() + "\ntypo: 1\n")
+    with pytest.raises(ValueError, match="typo"):
+        load_tech(p)
+
+
+def test_wrong_type_is_named(tmp_path):
+    p = tmp_path / "bad.yaml"
+    p.write_text(Path("tech/sky130.yaml").read_text().replace("corners: [tt, ss, ff, sf, fs]", "corners: tt"))
+    with pytest.raises(ValueError, match="corners"):
+        load_tech(p)
+
+
 def test_no_process_names_in_code():
     files = list(Path("sramgen").rglob("*.py"))
     assert files

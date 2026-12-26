@@ -1,9 +1,12 @@
 import os
+from pathlib import Path
 
 import pytest
 
 from conftest import HD, INV
 from sramgen.verify import ToolError, run_drc, run_lvs, run_magic_drc, run_sim
+from sramgen.verify.common import run_tool
+from sramgen.verify.lvs import extract
 
 
 @pytest.fixture(params=[run_drc, run_magic_drc], ids=["klayout", "magic"])
@@ -16,10 +19,17 @@ def test_drc_clean_layout(drc, drc_gds, tech, tmp_path):
 
 
 def test_drc_reports_spacing_error_in_micrometres(drc, drc_gds, tech, tmp_path):
-    found = drc(drc_gds(bad=True), "fixture", tech, tmp_path).violations
+    found = drc(drc_gds("spacing"), "fixture", tech, tmp_path).violations
     assert found
     x0, y0, x1, y1 = found[0].bbox
     assert 4.5 < x0 < 6 and 4.5 < x1 < 6
+
+
+@pytest.mark.parametrize("error,rule", [("spacing", "m1.2"), ("poly width", "poly"), ("off grid", "OFFGRID")])
+def test_every_rule_group_is_on(error, rule, drc_gds, tech, tmp_path):
+    rules = {v.rule for v in run_drc(drc_gds(error), "fixture", tech, tmp_path).violations}
+    print(error, rules)
+    assert any(rule in found for found in rules)
 
 
 def test_drc_missing_file_raises(drc, tech, tmp_path):
@@ -75,3 +85,77 @@ def test_missing_tool_raises(drc_gds, tech, tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(tmp_path))
     with pytest.raises(ToolError, match="klayout"):
         run_drc(gds, "fixture", tech, tmp_path)
+
+
+def test_lvs_matches_a_hierarchical_cell(parent_gds, parent_netlist, tech, tmp_path):
+    result = run_lvs(parent_gds, "parent", parent_netlist(), tech, tmp_path)
+    print(result.log.read_text()[-3000:])
+    assert result.match
+
+
+def test_lvs_fails_on_a_wrong_size_below_the_top(parent_gds, parent_netlist, tech, tmp_path):
+    result = run_lvs(parent_gds, "parent", parent_netlist(resized=True), tech, tmp_path)
+    print(result.log.read_text()[-3000:])
+    assert not result.match
+
+
+def test_lvs_does_not_compare_the_layout_with_itself(inv_gds, inv_netlist, tech, tmp_path):
+    schematic = tmp_path / "layout.spice"  # the name the extractor writes to
+    schematic.write_text(inv_netlist(swapped=True).read_text())
+    assert not run_lvs(inv_gds, INV, schematic, tech, tmp_path).match
+
+
+def test_extract_accepts_a_relative_new_folder(inv_gds, tech, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert INV in extract(inv_gds, INV, tech, Path("new/build")).read_text()
+
+
+RC = "rc\nv1 a 0 1\nr1 a b 1k\nc1 b 0 1p\n{extra}\n.tran 10p 5n\n.meas tran vb find v(b) at=4n\n.end\n"
+
+
+def test_sim_rejects_an_initial_condition_on_a_missing_node(tmp_path):
+    assert run_sim(RC.format(extra=".ic v(b)=0"), tmp_path)["vb"] > 0.9
+    with pytest.raises(ToolError, match="(?i)non-existent"):
+        run_sim(RC.format(extra=".ic v(nosuch)=1"), tmp_path)
+
+
+def test_sim_with_an_undefined_model_raises(tmp_path):
+    with pytest.raises(ToolError):
+        run_sim(RC.format(extra="m1 b a 0 0 nosuchmodel"), tmp_path)
+
+
+def test_sim_measurement_that_never_happens_raises(tmp_path):
+    with pytest.raises(ToolError, match="never"):
+        run_sim(RC.format(extra=".meas tran never when v(b)=5"), tmp_path)
+
+
+@pytest.fixture
+def fake_tool(tmp_path, monkeypatch):
+    """Replace a tool on PATH with a shell script."""
+    def make(name, body):
+        folder = tmp_path / "bin"
+        folder.mkdir()
+        (folder / name).write_text(f"#!/bin/sh\n{body}\n")
+        (folder / name).chmod(0o755)
+        monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+    return make
+
+
+@pytest.mark.parametrize("body", ["exit 1", "exit 0"], ids=["crash", "no report"])
+def test_drc_never_reuses_an_old_report(body, fake_tool, drc_gds, tech, tmp_path):
+    gds = drc_gds()
+    assert run_drc(gds, "fixture", tech, tmp_path).violations == []
+    fake_tool("klayout", body)
+    with pytest.raises(ToolError):
+        run_drc(gds, "fixture", tech, tmp_path)
+
+
+def test_drc_with_a_broken_report_raises(fake_tool, drc_gds, tech, tmp_path):
+    fake_tool("klayout", "echo '<report-database><items>' > drc.xml")
+    with pytest.raises(ToolError):
+        run_drc(drc_gds(), "fixture", tech, tmp_path)
+
+
+def test_tool_that_hangs_raises(tmp_path):
+    with pytest.raises(ToolError, match="timed out"):
+        run_tool(["sleep", "30"], tmp_path, timeout=1)

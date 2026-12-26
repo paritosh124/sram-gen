@@ -1,5 +1,6 @@
 import re
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -75,3 +76,35 @@ def test_lvs_netlist_uses_the_extractor_units(tmp_path):
     for cell in [b, *b.end_rows]:
         text = b.lvs_netlist(tmp_path, cell).read_text()
         assert not re.search(r"\b[wl]=[\d.]+u\b", text, re.I), cell.name
+
+
+def test_unused_lvs_correction_raises(tmp_path):
+    b = replace(load_bitcell(Path("tech/sky130_bitcell.yaml")), lvs_corrections={"no such text": "x"})
+    with pytest.raises(ValueError, match="no such text"):
+        b.lvs_netlist(tmp_path)
+
+
+def test_circuit_keeps_nested_cells_and_continued_headers(tmp_path):
+    source = tmp_path / "lib.spice"
+    source.write_text(".subckt leaf a\n+ b c\nr0 a b 1\n.ends\n"
+                      ".subckt mid p q\nx0 p q p leaf\n.ends\n.subckt unused z\n.ends\n")
+    c = Circuit("top", ["a", "b"])
+    c.use(source)
+    c.add("x0", cell="mid", nets=["a", "b"])
+    c.add("x1", cell="leaf", nets=["a", "b", "a"])
+    c.write_spice(tmp_path / "top.spice")
+    text = (tmp_path / "top.spice").read_text()
+    assert text.count(".subckt leaf") == 1 and ".subckt mid" in text and "unused" not in text
+
+
+def test_every_cell_file_has_a_pinned_hash():
+    b = load_bitcell(Path("tech/sky130_bitcell.yaml"))
+    used = {b.gds, b.spice, b.lvs_spice, *(f for e in b.end_rows for f in (e.gds, e.lvs_spice))}
+    pinned = {(FILES / line.split()[1]).resolve() for line in MANIFEST.read_text().splitlines()}
+    assert {f.resolve() for f in used} <= pinned
+
+
+def test_empty_manifest_fails(tmp_path):
+    (tmp_path / "none").write_text("")
+    with pytest.raises(ValueError, match="empty"):
+        verify(FILES, tmp_path / "none")
