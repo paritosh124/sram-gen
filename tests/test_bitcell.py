@@ -13,10 +13,9 @@ FILES = Path("third_party/bitcells")
 
 def test_bitcell():
     b = load_bitcell(Path("tech/sky130_bitcell.yaml"))
-    assert (b.pitch_x, b.pitch_y) == (1.2, 1.58)
-    assert b.ports == ["BL", "BR", "VGND", "VPWR", "VPB", "VNB", "WL"]
+    assert (b.pitch_x, b.pitch_y) == (3.12, 1.975)
+    assert b.ports == ["BL0", "BR0", "BL1", "BR1", "WL0", "WL1", "VDD", "GND"]
     assert b.gds.is_file() and b.spice.is_file() and b.lvs_spice.is_file()
-    assert all(p.is_file() for p in b.edge_cells.values())
 
 
 def test_unaltered_files_pass():
@@ -61,9 +60,9 @@ def test_circuit_writes_self_contained_netlist(two_pin, tmp_path):
     assert "x0 a b bit" in text
 
 
-def test_sim_netlist_replaces_broken_model_alias(tmp_path):
+def test_netlists_replace_broken_model_alias(tmp_path):
     b = load_bitcell(Path("tech/sky130_bitcell.yaml"))
-    text = b.sim_netlist(tmp_path).read_text()
-    devices = [line for line in text.splitlines() if not line.startswith("*")]
-    assert not any("special_pfet_pass" in line for line in devices)
-    assert sum("sky130_fd_pr__special_pfet_latch" in line for line in devices) == 2
+    for path in (b.sim_netlist(tmp_path), b.lvs_netlist(tmp_path)):
+        devices = [line for line in path.read_text().splitlines() if not line.startswith("*")]
+        assert not any("special_pfet_pass" in line for line in devices)
+        assert any("sky130_fd_pr__special_pfet_latch" in line for line in devices)

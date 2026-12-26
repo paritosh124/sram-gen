@@ -3,28 +3,33 @@ import os
 import pytest
 
 from conftest import HD, INV
-from sramgen.verify import ToolError, run_drc, run_lvs, run_sim
+from sramgen.verify import ToolError, run_drc, run_lvs, run_magic_drc, run_sim
 
 
-def test_drc_clean_layout(drc_gds, tech, tmp_path):
-    assert run_drc(drc_gds(), "fixture", tech, tmp_path).violations == []
+@pytest.fixture(params=[run_drc, run_magic_drc], ids=["klayout", "magic"])
+def drc(request):
+    return request.param
 
 
-def test_drc_reports_spacing_error_in_micrometres(drc_gds, tech, tmp_path):
-    found = run_drc(drc_gds(bad=True), "fixture", tech, tmp_path).violations
+def test_drc_clean_layout(drc, drc_gds, tech, tmp_path):
+    assert drc(drc_gds(), "fixture", tech, tmp_path).violations == []
+
+
+def test_drc_reports_spacing_error_in_micrometres(drc, drc_gds, tech, tmp_path):
+    found = drc(drc_gds(bad=True), "fixture", tech, tmp_path).violations
     assert found
     x0, y0, x1, y1 = found[0].bbox
     assert 4.5 < x0 < 6 and 4.5 < x1 < 6
 
 
-def test_drc_missing_file_raises(tech, tmp_path):
+def test_drc_missing_file_raises(drc, tech, tmp_path):
     with pytest.raises(ToolError):
-        run_drc(tmp_path / "missing.gds", "fixture", tech, tmp_path)
+        drc(tmp_path / "missing.gds", "fixture", tech, tmp_path)
 
 
-def test_drc_missing_cell_raises(drc_gds, tech, tmp_path):
+def test_drc_missing_cell_raises(drc, drc_gds, tech, tmp_path):
     with pytest.raises(ToolError):
-        run_drc(drc_gds(), "no_such_cell", tech, tmp_path)
+        drc(drc_gds(), "no_such_cell", tech, tmp_path)
 
 
 def test_lvs_match(inv_gds, inv_netlist, tech, tmp_path):
