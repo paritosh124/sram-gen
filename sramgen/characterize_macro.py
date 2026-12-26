@@ -1,8 +1,7 @@
 """Use the complete memory through its pins alone.
 
-Netlist: the whole macro extracted from its layout with parasitic capacitance, with or without wire
-resistance. The supply rises
-from 0. The transistors have no mismatch, so every cell wakes up in the same state each time.
+Netlist: the whole macro extracted from its layout with parasitic capacitance, with or without wire resistance. The supply
+rises from 0. The transistors have no mismatch, so every cell wakes up in the same state each time.
 """
 import re
 
@@ -50,8 +49,8 @@ def operate_macro(t, gds, top: str, operations: list, period: float, workdir, co
     words = sum(port.startswith("dout_") for port in ports)
     edges = [RAMP + period * (i + 1) for i in range(len(operations))]
     end = edges[-1] + period
-    # The default solver takes more than four times as long with wire resistance
-    lines = ["macro", *([".options klu"] if resistance else []), f'.lib "{t.pdk_path(t.model_lib)}" {corner}',
+    # The default solver gives the same and takes twice as long, or more than four times with wire resistance
+    lines = ["macro", ".options klu", f'.lib "{t.pdk_path(t.model_lib)}" {corner}',
              f'.include "{netlist}"', f".temp {temp}",
              f"vdd vdd 0 pwl(0 0 {RAMP}n {vdd})", f"vclk clk 0 {_pwl([(e, e + period / 2) for e in edges], vdd)}",
              *(f"cout{i} dout_{i} 0 {OUT_LOAD_FF}f" for i in range(words)), f"xmacro {' '.join(ports)} {top}"]
