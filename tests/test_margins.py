@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from sramgen.bitcell import load_bitcell
-from sramgen.margins import KINDS, required_sigma, simulate, spread, static_noise_margin, worst_margins
+from sramgen.margins import FLOOR_V, KINDS, flip_level, required_sigma, simulate, spread, static_noise_margin, worst_margins
 from sramgen.tech import load_tech
 from sramgen.verify import ToolError
 from sramgen.verify.sim import run_control
@@ -35,6 +35,14 @@ def test_a_cell_that_cannot_hold_both_values_has_no_margin():
 def test_required_sigma():
     assert required_sigma(CELLS, 1, 0.99) == pytest.approx(4.71, abs=0.01)
     assert required_sigma(CELLS, 2, 0.99) > required_sigma(CELLS, 1, 0.99)
+
+
+def test_flip_is_found_between_time_steps():
+    level = np.array([1.0, 0.8, 0.6])
+    assert flip_level(level, np.array([1.0, 0.5, -0.5])) == pytest.approx(0.7)
+    assert flip_level(level, np.array([1.0, 0.9, 0.8])) == -FLOOR_V
+    with pytest.raises(ToolError, match="did not hold"):
+        flip_level(level, np.array([-1.0, -1.0, -1.0]))
 
 
 def test_samples_without_spread_raise():

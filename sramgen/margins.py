@@ -32,6 +32,17 @@ def static_noise_margin(v, right, left) -> tuple:
     return gap.max() / 2, -gap.min() / 2
 
 
+def flip_level(level, ahead) -> float:
+    """`level` where `ahead` first falls through zero, between the time steps; the floor if it never does."""
+    below = np.flatnonzero(ahead < 0)
+    if not len(below):
+        return -FLOOR_V
+    i = below[0]
+    if i == 0:
+        raise ToolError("the cell did not hold its value before the write")
+    return float(level[i - 1] + (level[i] - level[i - 1]) * ahead[i - 1] / (ahead[i - 1] - ahead[i]))
+
+
 def required_sigma(cells: int, ways: int, good: float) -> float:
     """How many standard deviations each of `ways` margins of a cell needs so that a share `good` of all memories with
     this many cells has no failing one, if the margins are Gaussian."""
@@ -47,7 +58,8 @@ def simulate(b, t, corner: str, points: list, kinds: list, samples: int, mismatc
     workdir = make_dir(workdir)
     true, complement = b.storage
     section = t.mismatch.format(corner=corner) if mismatch else corner
-    lines = ["bitcell margins", f".option seed={seed}", f'.lib "{t.pdk_path(t.model_lib)}" {section}', f'.include "{b.sim_netlist(workdir)}"',
+    lines = ["bitcell margins", f".option seed={seed}", f'.lib "{t.pdk_path(t.model_lib)}" {section}',
+             f'.include "{b.sim_netlist(workdir)}"',
              "vdd vdd 0 1", "vs s 0 0", f"vramp ramp 0 pwl(0 0 {SETTLE} 0 {SETTLE + RAMP} 1)",
              f"bfall fall 0 v=v(vdd)-v(ramp)*(v(vdd)+{FLOOR_V})"]
     high, forced, stored = max(v for _, v in points), [], []
@@ -108,7 +120,7 @@ def simulate(b, t, corner: str, points: list, kinds: list, samples: int, mismatc
                 for kind in values:
                     if kind == "write":
                         ahead = next(columns) - next(columns)
-                        values[kind].append(fall[np.argmax(ahead < 0)] if ahead.min() < 0 else -FLOOR_V)
+                        values[kind].append(flip_level(fall, ahead))
                     else:
                         values[kind].append(np.interp(0.9 * SETTLE, time, next(columns)))
             result |= {kind: np.array(value) for kind, value in values.items()}
