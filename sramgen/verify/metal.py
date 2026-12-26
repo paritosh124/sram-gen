@@ -37,58 +37,77 @@ class _Shapes:
         return None
 
 
-def metal_nets(gds: Path, top: str, t) -> list:
-    """Every net of the drawn conductors."""
-    cells = {cell.name: cell for cell in gdstk.read_gds(require_file(gds)).cells}
-    if top not in cells:
-        raise ToolError(f"{gds}: no cell {top}")
-    drawn = {}
-    for polygon in cells[top].get_polygons():
-        drawn.setdefault((polygon.layer, polygon.datatype), []).append(polygon)
+class _Trace:
+    """The drawn conductors of a cell and the nets they form."""
 
-    layers, count = {}, 0
-    for name in CONDUCTORS:
-        layers[name] = _Shapes(drawn.get(tuple(t.layers[name]), []), count)
-        count += len(layers[name].shapes)
-    parent = list(range(count))
+    def __init__(self, gds: Path, top: str, t):
+        cells = {cell.name: cell for cell in gdstk.read_gds(require_file(gds)).cells}
+        if top not in cells:
+            raise ToolError(f"{gds}: no cell {top}")
+        self.t, self.drawn = t, {}
+        for polygon in cells[top].get_polygons():
+            self.drawn.setdefault((polygon.layer, polygon.datatype), []).append(polygon)
+        self.layers, count = {}, 0
+        for name in CONDUCTORS:
+            self.layers[name] = _Shapes(self.drawn.get(tuple(t.layers[name]), []), count)
+            count += len(self.layers[name].shapes)
+        self.parent = list(range(count))
+        for via, sides in VIAS.items():
+            for point in self.centres(via):
+                ends = [self.layers[side].at(point) for side in sides]
+                if None in ends:
+                    raise ToolError(f"{top}: {via} at {point[0]:g}, {point[1]:g} has metal on one side only")
+                self.parent[self.net(ends[0])] = self.net(ends[1])
+        self.names = {}
+        for label in cells[top].labels:
+            on = [self.layers[name].at(label.origin) for name in CONDUCTORS if t.layers[name][0] == label.layer]
+            if not on:
+                continue  # the name of a gate or a well, which are no metal
+            if on[0] is None:
+                raise ToolError(f"{top}: the name {label.text} is not on metal")
+            self.names.setdefault(self.net(on[0]), set()).add(label.text)
 
-    def root(i):
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
+    def net(self, i: int) -> int:
+        while self.parent[i] != i:
+            self.parent[i] = self.parent[self.parent[i]]
+            i = self.parent[i]
         return i
 
-    def centres(layer):
-        for polygon in drawn.get(tuple(t.layers[layer]), []):
+    def centres(self, layer: str):
+        for polygon in self.drawn.get(tuple(self.t.layers[layer]), []):
             (x0, y0), (x1, y1) = polygon.bounding_box()
             yield (x0 + x1) / 2, (y0 + y1) / 2
 
-    for via, sides in VIAS.items():
-        for point in centres(via):
-            ends = [layers[side].at(point) for side in sides]
-            if None in ends:
-                raise ToolError(f"{top}: {via} at {point[0]:g}, {point[1]:g} has metal on one side only")
-            parent[root(ends[0])] = root(ends[1])
 
-    names, taps = {}, {}
-    for label in cells[top].labels:
-        on = [layers[name].at(label.origin) for name in CONDUCTORS if t.layers[name][0] == label.layer]
-        if not on:
-            continue  # the name of a gate or a well, which are no metal
-        if on[0] is None:
-            raise ToolError(f"{top}: the name {label.text} is not on metal")
-        names.setdefault(root(on[0]), set()).add(label.text)
-    tap = _Shapes(drawn.get(tuple(t.layers["tap"]), []), 0)
-    for point in centres("contact"):
+def metal_nets(gds: Path, top: str, t) -> list:
+    """Every net of the drawn conductors."""
+    trace, taps = _Trace(gds, top, t), {}
+    tap = _Shapes(trace.drawn.get(tuple(t.layers["tap"]), []), 0)
+    for point in trace.centres("contact"):
         if tap.at(point) is not None:
-            shape = layers["local"].at(point)
+            shape = trace.layers["local"].at(point)
             if shape is None:
                 raise ToolError(f"{top}: the tap at {point[0]:g}, {point[1]:g} has no metal")
-            taps[root(shape)] = taps.get(root(shape), 0) + 1
+            net = trace.net(shape)
+            taps[net] = taps.get(net, 0) + 1
 
-    boxes = np.concatenate([layers[name].boxes for name in CONDUCTORS])
+    boxes = np.concatenate([trace.layers[name].boxes for name in CONDUCTORS])
     members = {}
-    for i in range(count):
-        members.setdefault(root(i), []).append(i)
-    return [MetalNet(tuple(sorted(names.get(net, ()))), taps.get(net, 0),
+    for i in range(len(boxes)):
+        members.setdefault(trace.net(i), []).append(i)
+    return [MetalNet(tuple(sorted(trace.names.get(net, ()))), taps.get(net, 0),
                      (*boxes[shapes][:, :2].min(axis=0), *boxes[shapes][:, 2:].max(axis=0))) for net, shapes in members.items()]
+
+
+def supply_wires(gds: Path, top: str, t, layer: str) -> list:
+    """(name, box) of each named wire of `layer` that runs across nearly the whole layout, in either direction."""
+    trace = _Trace(gds, top, t)
+    shapes = trace.layers[layer]
+    every = np.concatenate([part.boxes for part in trace.layers.values()])
+    size = every[:, 2:].max(axis=0) - every[:, :2].min(axis=0)
+    out = []
+    for i, box in enumerate(shapes.boxes):
+        names = trace.names.get(trace.net(shapes.first + i), set())
+        if names and ((box[2:] - box[:2]) > 0.85 * size).any():
+            out.append((min(names), tuple(round(float(v), 6) for v in box)))
+    return out

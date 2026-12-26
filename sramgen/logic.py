@@ -99,11 +99,13 @@ def column_decoder(address: list) -> Block:
 def control(delay_length: float) -> Block:
     """All enables of one access, which lasts while `clk` is high.
 
-    `cs` and `we` come from flip-flops on the same clock, so the clock first passes a delay longer than theirs. Then:
-    precharge off, wordline on, write drivers on or, once the replica bitline `rbl` has fallen, sense amplifiers on.
-    When the clock falls the wordline goes off, and only after that the precharge comes back.
+    `csb` (low for an access) and `web` (low for a write) come from flip-flops on the same clock, so the clock first
+    passes a delay longer than theirs. Then: precharge off, wordline on, write drivers on or, once the replica bitline
+    `rbl` has fallen, sense amplifiers on. When the clock falls the wordline goes off, and only after that the precharge
+    comes back. `rwl` follows `wl_en` as late as a wordline does; `rwe` writes the replica cells in every write.
     """
     gates = [
+        Gate(("csb",), "cs"), Gate(("web",), "we"),
         *(Gate((a,), z, 1, delay_length) for a, z in zip(("clk", "d1", "d2", "d3", "d4", "d5"),
                                                          ("d1", "d2", "d3", "d4", "d5", "clk_d"))),
         Gate(("clk_d", "cs"), "access_n"),
@@ -117,9 +119,9 @@ def control(delay_length: float) -> Block:
         # long enough for the last wordline to fall, through predecoder, gate and driver
         *(Gate((a,), z, 1, delay_length) for a, z in zip(("wl_n", *(f"h{i}" for i in range(1, 8))),
                                                          (*(f"h{i}" for i in range(1, 8)), "held_n"))),
-        Gate(("we",), "read", 1),
-        Gate(("wl_en", "we"), "we_1_n"), *_buffer("we_1_n", "we_b", 3, 10),
+        *_buffer("wl_en", "rwl", 1, 1, 2, 4),
+        Gate(("wl_en", "we"), "we_1_n"), *_buffer("we_1_n", "we_b", 3, 10), Gate(("we_1_n",), "rwe", 2),
         Gate(("rbl",), "swung", 1),
-        Gate(("wl_en", "read", "swung"), "se_n"), *_buffer("se_n", "se", 2, 5, 14),
+        Gate(("wl_en", "web", "swung"), "se_n"), *_buffer("se_n", "se", 2, 5, 14),
     ]
-    return Block("control", ("clk", "cs", "we", "rbl"), ("pre_b", "wl_en", "we_b", "se"), tuple(gates))
+    return Block("control", ("clk", "csb", "web", "rbl"), ("pre_b", "wl_en", "we_b", "se", "rwl", "rwe"), tuple(gates))

@@ -9,6 +9,7 @@ from sramgen.characterize_control import EXPECTED, access_timing
 from sramgen.circuits.logic import write_logic
 from sramgen.column import build_columns
 from sramgen.logic import Block, Gate, build_logic, column_decoder, control, decoder
+from sramgen.replica import build_replica
 from sramgen.tech import load_tech
 from sramgen.verify import run_drc, run_lvs, run_magic_drc
 from limits import CELL_SPREAD, FLOP_NS, LOADS, SENSE_NEEDS_V, WEAKEST_CELL
@@ -46,11 +47,12 @@ def test_every_address_selects_one_line(address):
 
 
 @pytest.mark.parametrize("inputs,expected", [
-    ((0, 1, 0, 0), (0, 0, 1, 0)), ((1, 0, 0, 0), (0, 0, 1, 0)), ((1, 1, 0, 1), (1, 1, 1, 0)), ((1, 1, 0, 0), (1, 1, 1, 1)),
-    ((1, 1, 1, 1), (1, 1, 0, 0)), ((1, 1, 1, 0), (1, 1, 0, 0))])
+    # clk, csb, web, rbl -> pre_b, wl_en, we_b, se, rwl, rwe
+    ((0, 0, 1, 0), (0, 0, 1, 0, 0, 0)), ((1, 1, 1, 0), (0, 0, 1, 0, 0, 0)), ((1, 0, 1, 1), (1, 1, 1, 0, 1, 0)),
+    ((1, 0, 1, 0), (1, 1, 1, 1, 1, 0)), ((1, 0, 0, 1), (1, 1, 0, 0, 1, 1)), ((1, 0, 0, 0), (1, 1, 0, 0, 1, 1))])
 def test_control_enables(inputs, expected):
-    got = evaluate(BLOCKS["control"], dict(zip(("clk", "cs", "we", "rbl"), inputs)))
-    assert got == dict(zip(("pre_b", "wl_en", "we_b", "se"), expected))
+    got = evaluate(BLOCKS["control"], dict(zip(("clk", "csb", "web", "rbl"), inputs)))
+    assert got == dict(zip(("pre_b", "wl_en", "we_b", "se", "rwl", "rwe"), expected))
 
 
 def test_faulty_blocks_are_named():
@@ -97,7 +99,9 @@ def access(tmp_path, flop_ns, high, *point):
         ("control", {}), ("row_low", rows[0]), ("row_high", rows[1]), ("column_decoder", {f"a{i}": f"col_a{i}" for i in range(2)}))]
     layout = build_columns(TECH, *bitline_positions(CELL, 4), 1, tmp_path / "columns.gds")
     parts.append((tmp_path / "columns.gds", layout.name, {"pre_d_b": "pre_b"}))
-    return access_timing(CELL, TECH, parts, LOADS, REPLICA_CELLS, PERIOD, high, flop_ns, tmp_path / "sim", *point)
+    replica = build_replica(CELL, TECH, 64, REPLICA_CELLS, tmp_path, tmp_path / "replica.gds")
+    parts.append((tmp_path / "replica.gds", replica.name, {}))
+    return access_timing(CELL, TECH, parts, LOADS, PERIOD, high, flop_ns, tmp_path / "sim", *point)
 
 
 def test_a_late_flip_flop_is_noticed(tmp_path):
@@ -112,6 +116,7 @@ def test_accesses_return_the_right_data(corner, temp, vdd, high, tmp_path):
     print(f"control, decoders and columns extracted, {corner} {temp}C {vdd}V, clock high {high} ns: "
           + ", ".join(f"{k} {v:.3f}" if isinstance(v, float) else f"{k} {v}" for k, v in m.items()))
     assert m["read"] == EXPECTED
+    assert -0.1 < m["replica_lag"][0] and m["replica_lag"][1] < 0.2
     assert m["off_before_on"] > 0 and m["on_after_off"] > 0
     # The cell of the test is a mean one. The weakest cell may meet replica cells that are three deviations fast.
     fast_replica = 1 + 3 * CELL_SPREAD / REPLICA_CELLS ** 0.5

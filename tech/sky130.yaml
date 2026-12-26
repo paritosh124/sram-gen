@@ -89,6 +89,7 @@ sizes:
   sense_tail: [2.0, 2]
   sense_out_n: [0.65, 1]
   sense_out_p: [1.0, 1]
+  replica_pull: [2.0, 2]
   hold_n: [1.0, 1]
   hold_p: [1.0, 1]
   hold_out_n: [0.65, 2]
