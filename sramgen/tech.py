@@ -9,8 +9,6 @@ from .data import load
 @dataclass(frozen=True)
 class Tech:
     name: str
-    layers: dict
-    rules: dict
     corners: list
     temps: list
     voltages: list
@@ -26,11 +24,12 @@ class Tech:
     klayout_layers: str
 
     def pdk_path(self, relative: str) -> Path:
+        if "PDK_ROOT" not in os.environ:
+            raise ValueError("PDK_ROOT is not set: it must name the folder that holds the PDK")
         return Path(os.environ["PDK_ROOT"]) / self.name / relative
 
 
 def load_tech(path: Path) -> Tech:
     data = load(path, Tech)
     data["shuttle_deck"] = Path(path).resolve().parent.parent / data["shuttle_deck"]
-    data["layers"] = {k: tuple(v) for k, v in data["layers"].items()}
     return Tech(**data)

@@ -6,7 +6,7 @@ import pytest
 from conftest import HD, INV
 from sramgen.verify import ToolError, run_drc, run_lvs, run_magic_drc, run_sim
 from sramgen.verify.common import run_tool
-from sramgen.verify.lvs import extract, is_match
+from sramgen.verify.lvs import check_capacitors, extract, is_match
 
 
 def run_shuttle_drc(gds, top, tech, workdir):
@@ -112,6 +112,19 @@ def test_lvs_does_not_compare_the_layout_with_itself(inv_gds, inv_netlist, tech,
 def test_extract_accepts_a_relative_new_folder(inv_gds, tech, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert INV in extract(inv_gds, INV, tech, Path("new/build")).read_text()
+
+
+@pytest.mark.parametrize("netlist,message", [
+    ("X0 a b c d nfet\n", "no parasitic"),
+    ("C0 a b 2f\nC1 b a -3f\n", "a to b"),
+])
+def test_impossible_capacitances_raise(netlist, message):
+    with pytest.raises(ToolError, match=message):
+        check_capacitors(netlist)
+
+
+def test_a_negative_part_of_a_positive_capacitance_is_fine():
+    check_capacitors("C0 a b 2f\nC1 b a -1f\n")
 
 
 RC = "rc\nv1 a 0 1\nr1 a b 1k\nc1 b 0 1p\n{extra}\n.tran 10p 5n\n.meas tran vb find v(b) at=4n\n.end\n"

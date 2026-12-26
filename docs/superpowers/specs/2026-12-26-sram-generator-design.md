@@ -28,7 +28,7 @@ Build an SRAM macro entirely from code with open-source tools, written so the sa
 
 ## Constraints
 
-- Open tools only: Python, gdsfactory, ngspice, Magic, Netgen, KLayout, a Verilog simulator.
+- Open tools only: Python, gdstk, ngspice, Magic, Netgen, KLayout, a Verilog simulator.
 - Tools run on GitHub Actions runners with pinned tool and PDK versions; nothing needs installing on a developer machine.
 - The bitcell is the foundry single-port cell `sram_sp_cell_opt1` with its `opt1a` version in alternate rows, 1.2 × 1.58 µm, surrounded by the foundry's own row ends, column ends, corners and strap cells. All are used unmodified.
 - The core cells break ordinary logic rules on purpose. Alone, the bitcell reports violations in the open decks because its shapes are cut at the cell edge. Only a complete array can be judged.
@@ -55,7 +55,7 @@ With a 4:1 column mux the array is 64 rows × 128 columns, about 321 × 105 µm 
 
 The array is a grid described in the bitcell adapter: a repeated unit of two columns and two rows, strap columns between bit columns, and edge cells on all four sides. A substrate strap and a well strap alternate, so every well strip and substrate strip is tapped in every row. The taps lead to supply wires of their own, `vpb` and `vnb`, which the array brings out as pins. The macro's power grid joins them to `vdd` and `gnd`. SRAM22 straps every fourth column instead and is denser, but it needs tap rows made of cells that are not in the foundry library. The strap columns cost about half the array width; that is the price of using foundry cells only.
 
-One known compromise: the library has no substrate strap for the lower row of each pair, so both rows use `wlstrap_p`. The versions differ in a mask marker layer only. SkyWater should be asked about it before tapeout.
+One known compromise: the library has no substrate strap for the lower row of each pair, so both rows use `wlstrap_p`. The versions differ in layer 33/43 only, which adds 15 nm to the poly mask along one wordline edge. In every lower row the strap has that correction on the other edge than the bitcells beside it. This is a risk for how the poly prints, so SkyWater has to be asked before tapeout.
 
 Ports: `clk`, `csb`, `web`, `addr[7:0]`, `din[31:0]`, `dout[31:0]`.
 
@@ -63,7 +63,7 @@ Ports: `clk`, `csb`, `web`, `addr[7:0]`, `din[31:0]`, `dout[31:0]`.
 
 | Layer | Contents | Changes per process |
 |---|---|---|
-| Technology file | Layers, design rules, device and model names, corners, supply | Yes |
+| Technology file | Layers and design rules (from M2 on), device and model names, corners, supply | Yes |
 | Bitcell adapter | Cell and edge-cell GDS and SPICE, sizes, port roles, the array grid with cell orientations | Yes |
 | Device generator | Transistors with width, length and fingers, contacts, taps, built from the rules | No |
 | Leaf cells | Gates, wordline driver, precharge, column mux, sense amplifier, write driver, flip-flop wrapper | No |
@@ -91,21 +91,27 @@ The schematic netlist is generated from the circuit description, not from the dr
 
 The grid is a generator output with stated strap width and spacing. Straps on met4 bring the supplies to the macro edge for the chip grid. Extraction includes wire resistance on supplies and bitlines, so voltage drop is simulated rather than only hand-calculated. No diffusion is more than 15 µm from a tap of its own well.
 
+Every foundry core cell lies in deep n-well, and the array ends exactly at its edge. SkyWater requires n-well to reach at least 0.4 µm beyond deep n-well (nwell.5) and deep n-well to extend 1.03 µm under the n-well around an opening (nwell.6). The macro therefore puts one deep n-well under the array and the circuits beside it, closed by an n-well ring at least 1.43 µm wide on `vpb`. Without the ring, `vnb` touches the chip substrate. Neither KLayout deck checks nwell.5; Magic's full DRC does.
+
 ## Verification gates
 
-1. DRC: zero violations in the PDK's KLayout deck. In the shuttle's current deck, zero apart from the exceptions listed in the bitcell adapter. There is one: `MR_mcon.CON.10`, because in the foundry's own core cells local interconnect ends 10 to 15 nm short of the contact edge. SRAM22 widened it in its own copies; we keep the foundry geometry, so the shuttle operator has to agree to this exception. Both are prechecks with part of the rules, not foundry signoff.
+1. DRC: zero violations in the PDK's KLayout deck. In the shuttle's current deck, zero apart from the exceptions listed in the bitcell adapter. There is one: `MR_mcon.CON.10`, because in the foundry's own core cells local interconnect ends 10 to 15 nm short of the contact edge. SRAM22 widened it in its own copies; we keep the foundry geometry, so the shuttle operator has to agree to this exception. It is accepted only inside those foundry cells, so a generated contact with the same error still fails. The same shortfall exists at the contacts below (licon), where neither deck reports it; the operator should be told of both. Both are prechecks with part of the rules, not foundry signoff.
 2. Magic DRC on the whole macro: errors are allowed only inside the core marker (`areaid.ce`) of unmodified foundry cells. Generated shapes never carry that marker.
-3. LVS: unique match, with no property or port difference in any cell. Well and substrate connections are part of the comparison.
+3. LVS: unique match of the flattened layout, with no property or port difference. Substrate connections are part of the comparison. N-well taps are not proven by it, because the extractor joins all n-wells through the deep n-well; Magic's latch-up rules check them at macro level.
 4. Simulation on the extracted netlist, trimmed to the critical paths for speed: tt, ss, ff, sf, fs; −40, 27, 100 °C; 1.62, 1.8, 1.98 V. It covers read, write over the opposite value, and unselected columns in a written row (half-select).
 5. Function: a March C− test on the Verilog model, and read and write patterns on a small extracted macro.
-6. Margins, by Monte Carlo with mismatch: bitcell read stability and write margin, and sense amplifier offset against the bitline difference at the moment the sense enable fires.
+6. Margins, by Monte Carlo with mismatch. For each, the mean minus 4.7 standard deviations must stay above zero, at the worst corner found by a sweep. 4.7 corresponds to 99% yield over 8,192 cells if the distribution is Gaussian, which is an assumption. A run whose spread is zero is an error, because it means the mismatch models were not active.
+   - Read stability: static noise margin with both bitlines held at the supply. This also covers unselected columns in a written row.
+   - Write margin: the highest bitline voltage that still writes, minus the lowest one that the write driver reaches through the mux.
+   - Read current of the weakest cell, minus the leakage of the 63 other cells holding the opposite value, against what the sense timing needs.
+   - Sense amplifier offset against the bitline difference at the moment the sense enable fires.
 7. Liberty and LEF: setup, hold, clock to output, power and pin capacitance at each corner; blockages, pins and antenna data. Both are read back by OpenROAD without errors.
 8. The shuttle's own precheck passes on the macro placed in its user project.
 9. Target: 50 MHz at the slow corner. This is a proposal, not a measured capability.
 
 Final signoff and any waiver for the core cells come from SkyWater through the shuttle. Passing the gates above does not replace that.
 
-Limit: ordinary Monte Carlo cannot prove the failure rate needed for 8,192 cells. The design relies on the foundry cell for that.
+Limit: ordinary Monte Carlo cannot prove the failure rate needed for 8,192 cells. Gate 6 extrapolates from the spread instead, and the design relies on the foundry cell beyond that.
 
 ## Portability proof
 

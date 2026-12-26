@@ -11,7 +11,6 @@ from .interface import array_name, net_name
 @dataclass(frozen=True)
 class ArrayLayout:
     name: str
-    bbox: tuple  # everything drawn, including overhang
     boundary: tuple  # the grid, including edge cells
     pins: dict  # name -> (layer/texttype, x, y) of its one pin
 
@@ -19,11 +18,17 @@ class ArrayLayout:
 def _load(cell, roles, pin_layers):
     """The cell flattened, and its pins as (label, pin shape or None). The labels are removed from the cell."""
     source = gdstk.read_gds(cell.gds)
-    flat = next(c for c in source.cells if c.name == cell.name).copy(cell.name).flatten()
+    found = [c for c in source.cells if c.name == cell.name]
+    if not found:
+        raise ValueError(f"{cell.gds}: no cell {cell.name}")
+    flat = found[0].copy(cell.name).flatten()
     pins = []
     for label in flat.labels:
         if label.text in roles:
-            layer = tuple(pin_layers[f"{label.layer}/{label.texttype}"])
+            key = f"{label.layer}/{label.texttype}"
+            if key not in pin_layers:
+                raise ValueError(f"{cell.name}: label {label.text} is on layer {key}, which pin_layers does not list")
+            layer = tuple(pin_layers[key])
             shapes = [p for p in flat.polygons if (p.layer, p.datatype) == layer and p.contain(label.origin)]
             pins.append((label, shapes[0] if shapes else None))
     flat.remove(*flat.labels)
@@ -49,7 +54,7 @@ def build_array(b, rows: int, cols: int, out_gds: Path) -> ArrayLayout:
             place = lambda point: (x - point[0] if flip_x else x + point[0], y - point[1] if flip_y else y + point[1])
             for label, shape in cell_pins:
                 name = net_name(b, label.text, row, col)
-                # One pin per net: a broken net then has a part without a name, which LVS reports.
+                # One pin per net: if devices on a net are cut off, they end up on a net without a name and LVS fails.
                 if shape is not None and name not in pins:
                     pins[name] = (f"{label.layer}/{label.texttype}", *place(label.origin))
                     top.add(gdstk.Label(name, place(label.origin), layer=label.layer, texttype=label.texttype))
@@ -58,6 +63,4 @@ def build_array(b, rows: int, cols: int, out_gds: Path) -> ArrayLayout:
     out = gdstk.Library()
     out.add(top, *(cell for cell, _ in loaded.values()))
     out.write_gds(out_gds)
-    (x0, y0), (x1, y1) = top.bounding_box()
-    return ArrayLayout(top.name, (x0, y0, x1, y1), (0, 0, b.columns.length("cols", cols), b.rows.length("rows", rows)),
-                       pins)
+    return ArrayLayout(top.name, (0, 0, b.columns.length("cols", cols), b.rows.length("rows", rows)), pins)

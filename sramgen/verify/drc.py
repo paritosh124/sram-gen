@@ -13,7 +13,8 @@ POINT = re.compile(r"(-?[\d.]+),(-?[\d.]+)")
 @dataclass(frozen=True)
 class Violation:
     rule: str
-    bbox: tuple  # x0, y0, x1, y1 in micrometres
+    bbox: tuple  # x0, y0, x1, y1 in micrometres, in the coordinates of `cell`
+    cell: str
 
 
 @dataclass(frozen=True)
@@ -46,7 +47,7 @@ close $fp""", tech, workdir)
     violations = []
     for line in lines[1:-1]:
         rule, box = line.split("\t")
-        violations.append(Violation(rule, tuple(float(v) * scale for v in box.split())))
+        violations.append(Violation(rule, tuple(float(v) * scale for v in box.split()), top))
     return DrcReport(violations)
 
 
@@ -79,5 +80,6 @@ def run_drc(gds: Path, top: str, tech, workdir: Path, deck: Path = None) -> DrcR
     for item in root.iter("item"):
         points = [(float(x), float(y)) for v in item.iter("value") for x, y in POINT.findall(v.text or "")]
         xs, ys = zip(*points) if points else ((0.0,), (0.0,))
-        violations.append(Violation(item.findtext("category").strip("'"), (min(xs), min(ys), max(xs), max(ys))))
+        violations.append(Violation(item.findtext("category").strip("'"), (min(xs), min(ys), max(xs), max(ys)),
+                                    item.findtext("cell")))
     return DrcReport(violations)

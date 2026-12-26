@@ -2,6 +2,7 @@
 root: third_party/bitcells/cells
 name: sky130_fd_bd_sram__sram_sp_cell_opt1
 ports: [BL, BR, VGND, VPWR, VPB, VNB, WL]
+bitline_load_ff: 50   # one bitline of 64 rows: about 42 for the cells and column ends (extracted), the rest for column circuits
 storage: [Q, Q_bar]   # internal nodes, true then complement
 spice: sram_sp_cell_opt1/sky130_fd_bd_sram__sram_sp_cell_opt1.spice   # for simulation, without parasitic devices
 
@@ -18,23 +19,63 @@ roles:
   VGND: ground
   VNB: well_ground
 
-# Only cells that hold devices have ports and a netlist. The "a" versions differ in mask markers only.
+# Only cells that hold devices have a netlist and ports. Several cells may share one GDS file or netlist.
+# The "a" versions have the poly mask corrections (33/43) for the other wordline edge, and at the column ends an N-core
+# implant (92/44) as well. Everything else is drawn alike.
 cells:
-  opt1: {name: sky130_fd_bd_sram__sram_sp_cell_opt1, dir: sram_sp_cell_opt1, ports: [BL, BR, VGND, VPWR, VPB, VNB, WL]}
-  opt1a: {name: sky130_fd_bd_sram__sram_sp_cell_opt1a, dir: sram_sp_cell_opt1a, ports: [BL, BR, VGND, VPWR, VPB, VNB, WL]}
-  colend: {name: sky130_fd_bd_sram__sram_sp_colend, dir: sram_sp_colend, ports: [BL1, VPWR, VGND, BL0, VNB]}
-  colenda: {name: sky130_fd_bd_sram__sram_sp_colenda, dir: sram_sp_colenda, ports: [BL1, VPWR, VGND, BL0, VNB]}
-  colend_cent: {name: sky130_fd_bd_sram__sram_sp_colend_cent, dir: sram_sp_colend_cent}
-  colenda_cent: {name: sky130_fd_bd_sram__sram_sp_colenda_cent, dir: sram_sp_colenda_cent}
-  colend_p_cent: {name: sky130_fd_bd_sram__sram_sp_colend_p_cent, dir: sram_sp_colend_p_cent}
-  colenda_p_cent: {name: sky130_fd_bd_sram__sram_sp_colenda_p_cent, dir: sram_sp_colenda_p_cent}
-  corner: {name: sky130_fd_bd_sram__sram_sp_corner, dir: sram_sp_corner}
-  cornera: {name: sky130_fd_bd_sram__sram_sp_cornera, dir: sram_sp_cornera}
-  rowend: {name: sky130_fd_bd_sram__sram_sp_rowend, dir: sram_sp_rowend}
-  rowenda: {name: sky130_fd_bd_sram__sram_sp_rowenda, dir: sram_sp_rowenda}
-  wlstrap: {name: sky130_fd_bd_sram__sram_sp_wlstrap, dir: sram_sp_wlstrap}
-  wlstrapa: {name: sky130_fd_bd_sram__sram_sp_wlstrapa, dir: sram_sp_wlstrapa}
-  wlstrap_p: {name: sky130_fd_bd_sram__sram_sp_wlstrap_p, dir: sram_sp_wlstrap_p}
+  opt1:
+    name: sky130_fd_bd_sram__sram_sp_cell_opt1
+    gds: sram_sp_cell_opt1/sky130_fd_bd_sram__sram_sp_cell_opt1.gds
+    netlist: sram_sp_cell_opt1/sky130_fd_bd_sram__sram_sp_cell_opt1.lvs.spice
+    ports: [BL, BR, VGND, VPWR, VPB, VNB, WL]
+  opt1a:
+    name: sky130_fd_bd_sram__sram_sp_cell_opt1a
+    gds: sram_sp_cell_opt1a/sky130_fd_bd_sram__sram_sp_cell_opt1a.gds
+    netlist: sram_sp_cell_opt1a/sky130_fd_bd_sram__sram_sp_cell_opt1a.lvs.spice
+    ports: [BL, BR, VGND, VPWR, VPB, VNB, WL]
+  colend:
+    name: sky130_fd_bd_sram__sram_sp_colend
+    gds: sram_sp_colend/sky130_fd_bd_sram__sram_sp_colend.gds
+    netlist: sram_sp_colend/sky130_fd_bd_sram__sram_sp_colend.lvs.spice
+    ports: [BL1, VPWR, VGND, BL0, VNB]
+  colenda:
+    name: sky130_fd_bd_sram__sram_sp_colenda
+    gds: sram_sp_colenda/sky130_fd_bd_sram__sram_sp_colenda.gds
+    netlist: sram_sp_colenda/sky130_fd_bd_sram__sram_sp_colenda.lvs.spice
+    ports: [BL1, VPWR, VGND, BL0, VNB]
+  colend_cent:
+    name: sky130_fd_bd_sram__sram_sp_colend_cent
+    gds: sram_sp_colend_cent/sky130_fd_bd_sram__sram_sp_colend_cent.gds
+  colenda_cent:
+    name: sky130_fd_bd_sram__sram_sp_colenda_cent
+    gds: sram_sp_colenda_cent/sky130_fd_bd_sram__sram_sp_colenda_cent.gds
+  colend_p_cent:
+    name: sky130_fd_bd_sram__sram_sp_colend_p_cent
+    gds: sram_sp_colend_p_cent/sky130_fd_bd_sram__sram_sp_colend_p_cent.gds
+  colenda_p_cent:
+    name: sky130_fd_bd_sram__sram_sp_colenda_p_cent
+    gds: sram_sp_colenda_p_cent/sky130_fd_bd_sram__sram_sp_colenda_p_cent.gds
+  corner:
+    name: sky130_fd_bd_sram__sram_sp_corner
+    gds: sram_sp_corner/sky130_fd_bd_sram__sram_sp_corner.gds
+  cornera:
+    name: sky130_fd_bd_sram__sram_sp_cornera
+    gds: sram_sp_cornera/sky130_fd_bd_sram__sram_sp_cornera.gds
+  rowend:
+    name: sky130_fd_bd_sram__sram_sp_rowend
+    gds: sram_sp_rowend/sky130_fd_bd_sram__sram_sp_rowend.gds
+  rowenda:
+    name: sky130_fd_bd_sram__sram_sp_rowenda
+    gds: sram_sp_rowenda/sky130_fd_bd_sram__sram_sp_rowenda.gds
+  wlstrap:
+    name: sky130_fd_bd_sram__sram_sp_wlstrap
+    gds: sram_sp_wlstrap/sky130_fd_bd_sram__sram_sp_wlstrap.gds
+  wlstrapa:
+    name: sky130_fd_bd_sram__sram_sp_wlstrapa
+    gds: sram_sp_wlstrapa/sky130_fd_bd_sram__sram_sp_wlstrapa.gds
+  wlstrap_p:
+    name: sky130_fd_bd_sram__sram_sp_wlstrap_p
+    gds: sram_sp_wlstrap_p/sky130_fd_bd_sram__sram_sp_wlstrap_p.gds
 
 # The array as a grid. `sizes` lists the names in the order of the tile table, with widths or heights in um.
 # An axis is `first`, then `repeat` with `between` in the gaps, then `last`. `bits` marks the ones holding bits.
@@ -55,7 +96,8 @@ rows:
   last: [top]
   bits: [lower, upper]
 # Cell and orientation for each row and column. MX flips top to bottom, MY left to right, R180 both.
-# The library has no substrate strap for the lower rows ("wlstrapa_p"), so both kinds of row use wlstrap_p.
+# The library has no substrate strap for the lower rows ("wlstrapa_p"), so both kinds of row use wlstrap_p. In the
+# lower rows its poly mask correction is therefore on the other wordline edge than in the cells beside it.
 tiles:
   top: [corner MY, colend R0, colend_p_cent R0, colend MY, colend_cent R0, corner R0]
   upper: [rowend R180, opt1 R180, wlstrap_p MX, opt1 MX, wlstrap MX, rowend MX]
@@ -69,7 +111,7 @@ column_ends: [colenda, colend]
 # Layer/texttype of a label -> layer and datatype of the pin shape around it.
 pin_layers: {64/5: [64, 16], 64/59: [122, 16], 66/5: [66, 16], 68/5: [68, 16], 69/5: [69, 16]}
 
-# Rules of the shuttle deck that the unmodified foundry cells break. Nothing else may be violated.
+# Rules of the shuttle deck that the cells above break as the foundry drew them. Accepted inside those cells only.
 drc_exceptions:
   MR_mcon.CON.10: local interconnect ends 10 to 15 nm short of the contact edge in the bitcell, colend, rowend and wlstrap
 

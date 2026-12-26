@@ -1,4 +1,5 @@
 import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,6 +13,7 @@ class LvsResult:
 
 
 DIFFERENCE = re.compile(r"property errors|port errors|failed (to match|matching|pin matching)", re.I)
+CAPACITOR = re.compile(r"^c\S*\s+(\S+)\s+(\S+)\s+([-+\d.e]+)", re.I | re.M)
 NOT_COMPARED = re.compile(r"^.*black ?box.*$", re.I | re.M)
 
 
@@ -20,20 +22,42 @@ def extract(gds: Path, top: str, tech, workdir: Path, capacitance: bool = False)
     workdir = make_dir(workdir)
     out = workdir / "layout.spice"
     out.unlink(missing_ok=True)
+    # Flat, because extracting cell by cell gives negative capacitances to the substrate and does not finish within
+    # 15 minutes on an array of 64 x 128.
     run_magic(f"""{load_gds_script(require_file(gds), top)}
+flatten -dotoplabels flat_copy
+load flat_copy
+cellname delete {top}
+cellname rename flat_copy {top}
+select top cell
 extract do unique
 extract all
 ext2spice lvs
 ext2spice subcircuit top on
 {'ext2spice cthresh 0' if capacitance else ''}
 ext2spice -o {{{out}}}""", tech, workdir)
-    if capacitance and not re.search(r"^c", require_file(out).read_text(), re.M | re.I):
-        raise ToolError(f"{out}: no parasitic capacitors were extracted")
+    if capacitance:
+        check_capacitors(require_file(out).read_text())
     return require_file(out)
 
 
+def check_capacitors(netlist: str) -> None:
+    """Raise if there are none, or if the total between any two nets is negative, which no layout can have."""
+    total = Counter()
+    for a, b, value in CAPACITOR.findall(netlist):
+        total[frozenset((a, b))] += float(value)
+    if not total:
+        raise ToolError("no parasitic capacitors were extracted")
+    negative = [" to ".join(sorted(nets)) for nets, value in total.items() if value < 0]
+    if negative:
+        raise ToolError(f"negative capacitance between {', '.join(sorted(negative)[:5])}")
+
+
 def is_match(report: str, device_prefix: str) -> bool:
-    """True only for a clean final result and no difference reported for any cell on the way.
+    """True only for a clean final result without port or property errors.
+
+    A cell whose two versions differ is dissolved into its parent and compared there, so such a cell passes only if
+    the whole still matches.
 
     Netgen names a wrong device size below the top cell only after its final result, which still says "match".
     It does not look inside a "black box". That is right for the PDK's device models and wrong for anything else.

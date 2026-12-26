@@ -8,7 +8,8 @@ import pytest
 from sramgen.array import build_array
 from sramgen.bitcell import Cell, load_bitcell
 from sramgen.circuits.array import array_circuit
-from sramgen.characterize_array import BITLINE_CAP_F, bitline_load, march
+from sramgen import characterize_array
+from sramgen.characterize_array import bitline_load, march, operate
 from sramgen.tech import load_tech
 from sramgen.verify import run_drc, run_lvs
 
@@ -33,8 +34,22 @@ def test_array_is_drc_clean(rows, cols, deck, tmp_path):
     gds, _, layout = build(CELL, tmp_path, rows, cols)
     violations = run_drc(gds, layout.name, TECH, tmp_path, deck).violations
     print(Counter(v.rule for v in violations), violations[:5])
-    # The exceptions are listed for the shuttle deck and must all still be needed there.
+    assert not [v for v in violations if not (deck and CELL.allows(v))]
+    # The exceptions must all still be needed in the shuttle deck.
     assert {v.rule for v in violations} == (CELL.drc_exceptions.keys() if deck else set())
+
+
+def test_exception_does_not_cover_a_generated_contact(tmp_path):
+    """A contact without any metal over it, beside the array, breaks the same rule as the foundry cells."""
+    gds, _, layout = build(CELL, tmp_path)
+    lib = gdstk.read_gds(gds)
+    top = next(cell for cell in lib.cells if cell.name == layout.name)
+    top.add(gdstk.rectangle((-5, -5), (-4.83, -4.83), layer=67, datatype=44))
+    lib.write_gds(gds)
+    found = run_drc(gds, layout.name, TECH, tmp_path, TECH.shuttle_deck).violations
+    refused = [v for v in found if not CELL.allows(v)]
+    print(refused)
+    assert any(v.rule in CELL.drc_exceptions and v.bbox[0] < -4 for v in refused)
 
 
 @SIZES
@@ -78,15 +93,16 @@ POINTS = [("tt", 27, 1.8), ("ss", 100, 1.62), ("ss", -40, 1.62), ("fs", 100, 1.6
 @pytest.mark.parametrize("corner,temp,vdd", POINTS)
 def test_extracted_array_keeps_and_changes_data(corner, temp, vdd, tmp_path):
     gds, _, layout = build(CELL, tmp_path)
-    for what, expected, read in march(TECH, gds, layout.name, [[0, 1], [1, 0]], tmp_path, corner, temp, vdd):
-        print(f"extracted array {corner} {temp}C {vdd}V {what}: {read}")
+    for what, expected, read, weakest in march(CELL, TECH, gds, layout.name, [[0, 1], [1, 0]], tmp_path, corner, temp, vdd):
+        print(f"extracted array {corner} {temp}C {vdd}V {what}: {read}, weakest {1000 * weakest:.0f} mV")
         assert read == expected, what
+        assert weakest > 0.25  # the slowest cell alone needs 0.3 ns for 0.1 V, and this is measured after 1 ns
 
 
 def test_each_bit_of_the_array_is_its_own(tmp_path):
     gds, _, layout = build(CELL, tmp_path, 4, 4)
     bits = [[0, 0, 1, 1], [0, 1, 0, 1], [1, 0, 0, 0], [1, 1, 0, 1]]
-    for what, expected, read in march(TECH, gds, layout.name, bits, tmp_path, *TECH.nominal):
+    for what, expected, read, _ in march(CELL, TECH, gds, layout.name, bits, tmp_path, *TECH.nominal):
         assert read == expected, what
 
 
@@ -99,7 +115,7 @@ def test_the_assumed_bitline_load_covers_64_rows(tmp_path):
         load[rows] = bitline_load(TECH, gds, layout.name, tmp_path / str(rows), *TECH.nominal)
     column = 64 * (load[6] - load[2]) / 4
     print(f"extracted bitline load tt 27C 1.8V: {column * 1e15:.1f} fF for 64 cells")
-    assert 0.3 * BITLINE_CAP_F < column < BITLINE_CAP_F
+    assert 0.3 * CELL.bitline_load_ff < column * 1e15 < 0.9 * CELL.bitline_load_ff  # the rest is for column circuits
 
 
 def test_wrong_row_order_is_visible(tmp_path):
@@ -128,13 +144,35 @@ def test_boundary_includes_the_edge_cells(tmp_path):
     assert layout.boundary == pytest.approx((0, 0, width, 4 * 1.58 + 2 * 2.055))
 
 
-def test_ports_are_named_by_role(tmp_path):
-    """A cell with other port names still gets the same array nets."""
+def other_cell(tmp_path):
+    """A bitcell with other port names and no well ports. It always pulls its second bitline low."""
     spice = tmp_path / "other.spice"
-    spice.write_text(".subckt other D DN SEL VP VG\nr0 D DN 1\n.ends\n")
+    spice.write_text(".subckt other D DN SEL VP VG\nr0 DN VG 1k\nr1 D VP 1meg\nr2 SEL VG 1meg\n.ends\n")
     other = Cell("other", ["D", "DN", "SEL", "VP", "VG"], tmp_path / "other.gds", spice)
-    cell = replace(CELL, cells={"other": other}, bit_cells=["other"], column_ends=[], lvs_corrections={},
+    return replace(CELL, ports=other.ports, cells={"other": other}, bit_cells=["other"], column_ends=[], lvs_corrections={},
                    roles={"D": "bitline", "DN": "bitline_bar", "SEL": "wordline", "VP": "power", "VG": "ground"})
+
+
+def test_ports_are_named_by_role(tmp_path):
+    cell = other_cell(tmp_path)
     work = tmp_path / "out.spice"
     array_circuit(cell, 2, 2).write_spice(work)
     assert "bl_1 br_1 wl_0 vdd gnd other" in work.read_text()
+
+
+def test_array_without_well_ports_can_be_simulated(tmp_path, monkeypatch):
+    netlist = tmp_path / "array.spice"
+    circuit = array_circuit(other_cell(tmp_path), 2, 2)
+    circuit.write_spice(netlist)
+    monkeypatch.setattr(characterize_array, "extract", lambda *args, **kwargs: netlist)
+    splits = operate(other_cell(tmp_path), TECH, None, circuit.name, 2, 2, [("read", 0)], tmp_path, *TECH.nominal)
+    assert min(splits[0]) > 1
+
+
+@pytest.mark.parametrize("change,message", [
+    ({"pin_layers": {}}, "pin_layers"),
+    ({"cells": {**CELL.cells, "opt1": replace(CELL.cells["opt1"], name="nosuch")}}, "nosuch"),
+])
+def test_layout_data_that_does_not_fit_is_named(change, message, tmp_path):
+    with pytest.raises(ValueError, match=message):
+        build_array(replace(CELL, **change), 2, 2, tmp_path / "a.gds")

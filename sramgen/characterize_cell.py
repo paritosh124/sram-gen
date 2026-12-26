@@ -6,8 +6,6 @@ from dataclasses import dataclass
 
 from .verify import run_sim
 
-# Estimated load of one bitline with 64 cells. Replace with an extracted value.
-BITLINE_CAP_F = 50e-15
 SPLIT_V = 0.1  # bitline difference that counts as readable
 
 
@@ -15,7 +13,7 @@ SPLIT_V = 0.1  # bitline difference that counts as readable
 class CellResult:
     write_ok: bool
     read_stable: bool  # also with both bitlines held at the supply, the harder case
-    bitline_diff_mv: float  # after a 4 ns wordline pulse, close to saturation
+    bitline_diff_mv: float  # after a 4 ns wordline pulse
     split_ns: float  # wordline rise to SPLIT_V, or None with the wordline off
     read_bump_mv: float  # highest voltage of the low storage node with the bitlines held at the supply
 
@@ -47,7 +45,7 @@ def check_cell(b, t, corner: str, temp: int, vdd: float, workdir, wordline: bool
                     lines += [f"v{node} {node}_src 0 {vdd * level}", f"r{node} {node}_src {node} 100"]
                     initial.append(f"v({node})={vdd * level}")
                 elif op == "read":
-                    lines.append(f"c{node} {node} 0 {BITLINE_CAP_F}")
+                    lines.append(f"c{node} {node} 0 {b.bitline_load_ff}f")
                     initial.append(f"v({node})={vdd}")
                     measures.append(f".meas tran {node} find v({node}) at=5n")
                 else:

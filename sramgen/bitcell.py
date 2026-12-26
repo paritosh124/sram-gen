@@ -1,4 +1,4 @@
-"""Describe a foundry bitcell and the cells around it from data."""
+"""Describe a foundry bitcell and the cells around it from data. A bitcell has one pair of bitlines and one wordline."""
 import re
 from dataclasses import dataclass, fields
 from pathlib import Path
@@ -14,7 +14,7 @@ class Cell:
     name: str
     ports: list  # empty for a cell without devices
     gds: Path
-    lvs_spice: Path  # None for a cell without devices
+    netlist: Path  # for LVS; None for a cell without devices
 
 
 @dataclass(frozen=True)
@@ -54,6 +54,7 @@ class Bitcell:
     ports: list
     roles: dict  # port -> role, for all cells
     storage: list  # internal nodes, true then complement
+    bitline_load_ff: float  # load of one bitline at full height, for simulation
     spice: Path
     cells: dict  # key -> Cell
     columns: Axis
@@ -71,14 +72,18 @@ class Bitcell:
 
     def lvs_netlist(self, workdir: Path, cell: Cell) -> Path:
         # the extractor writes plain micrometres
-        plain = {c.name: re.sub(r"\b([wl]=[\d.]+)u\b", r"\1", self._aliased(c.lvs_spice), flags=re.I)
-                 for c in self.cells.values() if c.lvs_spice}
+        plain = {c.name: re.sub(r"\b([wl]=[\d.]+)u\b", r"\1", self._aliased(c.netlist), flags=re.I)
+                 for c in self.cells.values() if c.netlist}
         text = plain[cell.name]
         for old, new in self.lvs_corrections.items():
             if not any(old in t for t in plain.values()):
                 raise ValueError(f"{self.name}: correction matches nothing: {old}")
             text = text.replace(old, new)
-        return _write(workdir, cell.lvs_spice, text)
+        return _write(workdir, cell.netlist, text)
+
+    def allows(self, violation) -> bool:
+        """True for a listed rule violation that lies in the foundry's own geometry."""
+        return violation.rule in self.drc_exceptions and violation.cell in {c.name for c in self.cells.values()}
 
     def _aliased(self, source: Path) -> str:
         text = source.read_text()
@@ -98,7 +103,7 @@ def load_bitcell(path: Path) -> Bitcell:
     data = load(path, Bitcell, extra=("root",))
     root = path.parent.parent / data.pop("root")
     data["spice"] = root / data["spice"]
-    data["cells"] = {key: _cell(root, value) for key, value in data["cells"].items()}
+    data["cells"] = {key: _cell(root, f"{path}: cells: {key}", value) for key, value in data["cells"].items()}
     for axis in ("columns", "rows"):
         data[axis] = Axis(**check(f"{path}: {axis}", data[axis], {f.name: f.type for f in fields(Axis)}))
     data["tiles"] = {row: [tuple(tile.split()) for tile in tiles] for row, tiles in data["tiles"].items()}
@@ -107,11 +112,11 @@ def load_bitcell(path: Path) -> Bitcell:
     return cell
 
 
-def _cell(root: Path, value: dict) -> Cell:
-    stem = root / value["dir"] / value["name"]
-    ports = value.get("ports", [])
-    return Cell(value["name"], ports, stem.with_name(stem.name + ".gds"),
-                stem.with_name(stem.name + ".lvs.spice") if ports else None)
+def _cell(root: Path, where: str, value: dict) -> Cell:
+    if isinstance(value, dict) and "ports" not in value and "netlist" not in value:
+        value = {**value, "ports": [], "netlist": ""}
+    value = check(where, value, {"name": str, "gds": str, "netlist": str, "ports": list})
+    return Cell(value["name"], value["ports"], root / value["gds"], root / value["netlist"] if value["netlist"] else None)
 
 
 def _check(path: Path, b: Bitcell) -> None:
@@ -124,12 +129,15 @@ def _check(path: Path, b: Bitcell) -> None:
     for label, axis in (("columns", b.columns), ("rows", b.rows)):
         used = {*axis.first, *axis.repeat, *axis.between, *axis.last}
         require(used <= axis.sizes.keys(), f"{label}: no size for {sorted(used - axis.sizes.keys())}")
+        names = [*axis.first, *axis.repeat, *axis.between, *axis.last]
         require(axis.bits and set(axis.bits) <= set(axis.repeat), f"{label}: bits must be in repeat")
+        require(all(names.count(bit) == 1 for bit in axis.bits), f"{label}: each of {axis.bits} may be used only once")
     require(b.tiles.keys() == b.rows.sizes.keys(), f"tiles has rows {list(b.tiles)}, expected {list(b.rows.sizes)}")
     for row, tiles in b.tiles.items():
         require(len(tiles) == len(b.columns.sizes), f"tiles: {row} needs {len(b.columns.sizes)} entries")
         for tile in tiles:
             require(len(tile) == 2 and tile[0] in b.cells and tile[1] in ORIENTATIONS,
                     f"tiles: {row}: bad entry {' '.join(tile)}")
+    require(b.bit_cells, "bit_cells is empty")
     for key in (*b.bit_cells, *b.column_ends):
         require(key in b.cells and b.cells[key].ports, f"{key} is not a cell with ports")

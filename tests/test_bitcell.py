@@ -4,9 +4,12 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+import yaml
 
 from sramgen.bitcell import Axis, load_bitcell
+from sramgen.interface import net_name
 from sramgen.netlist import Circuit
+from sramgen.verify.drc import Violation
 from tools.fetch import verify
 
 MANIFEST = Path("third_party/bitcells.sha256")
@@ -78,7 +81,7 @@ def test_netlists_replace_broken_model_alias(tmp_path):
 def test_lvs_netlist_uses_the_extractor_units(tmp_path):
     """Magic writes widths and lengths as plain micrometres; a `u` suffix would scale them again."""
     b = load_bitcell(Path("tech/sky130_bitcell.yaml"))
-    for cell in (c for c in b.cells.values() if c.lvs_spice):
+    for cell in (c for c in b.cells.values() if c.netlist):
         text = b.lvs_netlist(tmp_path, cell).read_text()
         assert not re.search(r"\b[wl]=[\d.]+u\b", text, re.I), cell.name
 
@@ -104,7 +107,7 @@ def test_circuit_keeps_nested_cells_and_continued_headers(tmp_path):
 
 def test_every_cell_file_has_a_pinned_hash():
     b = load_bitcell(Path("tech/sky130_bitcell.yaml"))
-    used = {b.spice, *(f for c in b.cells.values() for f in (c.gds, c.lvs_spice) if f)}
+    used = {b.spice, *(f for c in b.cells.values() for f in (c.gds, c.netlist) if f)}
     pinned = {(FILES / line.split()[1]).resolve() for line in MANIFEST.read_text().splitlines()}
     assert {f.resolve() for f in used} <= pinned
 
@@ -127,8 +130,11 @@ def test_port_without_a_role_is_named(tmp_path):
     ("wlstrapa R0", "nosuch R0", "nosuch"),
     ("wlstrapa R0", "wlstrapa R45", "R45"),
     ("  bottom: [", "  nowhere: [", "nowhere|bottom"),
+    ("bit_cells: [opt1a, opt1]", "bit_cells: []", "bit_cells"),
+    ("    gds: sram_sp_wlstrap/sky130_fd_bd_sram__sram_sp_wlstrap.gds\n", "", "wlstrap.*gds"),
+    ("bitline_load_ff: 50", "bitline_load_ff: much", "bitline_load_ff"),
 ])
-def test_bad_tile_is_named(old, new, message, tmp_path):
+def test_bad_data_is_named(old, new, message, tmp_path):
     (tmp_path / "tech").mkdir()
     path = tmp_path / "tech/cell.yaml"
     text = Path("tech/sky130_bitcell.yaml").read_text()
@@ -136,6 +142,31 @@ def test_bad_tile_is_named(old, new, message, tmp_path):
     path.write_text(text.replace(old, new))
     with pytest.raises(ValueError, match=message):
         load_bitcell(path)
+
+
+def test_a_bit_name_used_twice_is_named(tmp_path):
+    """Asking for 2 columns would otherwise place 4."""
+    (tmp_path / "tech").mkdir()
+    path = tmp_path / "tech/cell.yaml"
+    data = yaml.safe_load(Path("tech/sky130_bitcell.yaml").read_text())
+    data["columns"].update(repeat=["even", "p_tap", "even"], bits=["even"])
+    path.write_text(yaml.safe_dump(data))
+    with pytest.raises(ValueError, match="columns.*only once"):
+        load_bitcell(path)
+
+
+def test_a_wordline_outside_the_bit_rows_is_an_error():
+    b = load_bitcell(Path("tech/sky130_bitcell.yaml"))
+    with pytest.raises(ValueError, match="WL"):
+        net_name(b, "WL", None, 0)
+
+
+def test_exceptions_hold_only_inside_the_foundry_cells():
+    b = load_bitcell(Path("tech/sky130_bitcell.yaml"))
+    rule, cell = next(iter(b.drc_exceptions)), b.cells["opt1"].name
+    assert b.allows(Violation(rule, (0, 0, 1, 1), cell))
+    assert not b.allows(Violation(rule, (0, 0, 1, 1), "array_2x2"))
+    assert not b.allows(Violation("other", (0, 0, 1, 1), cell))
 
 
 def test_axis_places_edges_repeats_and_gaps():

@@ -36,24 +36,25 @@ def build(t, b, rows: int, cols: int, out: Path, simulate: bool) -> int:
     layout = build_array(b, rows, cols, gds)
     circuit.write_spice(spice)
     render(gds, out / f"{circuit.name}.png", t, out / "render")
-    print(f"wrote {gds}, {spice} and a picture")
+    print(f"wrote {gds}, {spice} and a picture", flush=True)
 
     violations = []
     for name, deck in (("PDK", None), ("shuttle", t.shuttle_deck)):
         found = run_drc(gds, layout.name, t, out / f"drc_{name.lower()}", deck).violations
-        known = [v for v in found if deck and v.rule in b.drc_exceptions]
-        print(f"DRC, {name} deck: {len(found) - len(known)} violations, {len(known)} known exceptions of the foundry cells")
+        known = [v for v in found if deck and b.allows(v)]
+        print(f"DRC, {name} deck: {len(found) - len(known)} violations, {len(known)} known exceptions in foundry cells", flush=True)
         violations += [v for v in found if v not in known]
     lvs = run_lvs(gds, layout.name, spice, t, out / "lvs")
-    print(f"LVS: {'match' if lvs.match else 'NO MATCH'} ({lvs.log})")
+    print(f"LVS: {'match' if lvs.match else 'NO MATCH'} ({lvs.log})", flush=True)
     if not simulate:
         print("simulation: skipped")
         return int(bool(violations) or not lvs.match)
     bits = [[(row + col) % 2 for col in range(cols)] for row in range(rows)]
-    steps = march(t, gds, layout.name, bits, out / "sim", *t.nominal)
-    for what, expected, read in steps:
-        print(f"simulation, extracted netlist, {t.nominal}: {what}: {'ok' if read == expected else 'FAILED'}")
-    return int(bool(violations) or not lvs.match or any(read != expected for _, expected, read in steps))
+    steps = march(b, t, gds, layout.name, bits, out / "sim", *t.nominal)
+    for what, expected, read, weakest in steps:
+        print(f"simulation, extracted netlist, {t.nominal}: {what}: {'ok' if read == expected else 'FAILED'}, "
+              f"weakest bitline difference {1000 * weakest:.0f} mV")
+    return int(bool(violations) or not lvs.match or any(read != expected for _, expected, read, _ in steps))
 
 
 if __name__ == "__main__":

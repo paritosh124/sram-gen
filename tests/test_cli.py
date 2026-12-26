@@ -2,6 +2,12 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from sramgen import __main__ as cli
+from sramgen.verify.drc import Violation
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -40,3 +46,23 @@ def test_a_bad_array_fails(tmp_path):
 def test_bad_size_is_explained(tmp_path):
     run = sramgen(tmp_path / "out", "--rows", "3")
     assert run.returncode == 2 and "rows must be a positive multiple of 2" in run.stderr
+
+
+BAD = Violation("some rule", (0, 0, 1, 1), "array_2x2")
+
+
+@pytest.mark.parametrize("pdk,shuttle,match,read,status", [
+    ([], [], True, [[0]], 0),
+    ([BAD], [], True, [[0]], 1),
+    ([], [BAD], True, [[0]], 1),
+    ([], [], False, [[0]], 1),
+    ([], [], True, [[1]], 1),
+    ([], [], True, [[None]], 1),
+], ids=["all pass", "PDK deck", "shuttle deck", "LVS", "wrong bit", "unclear bit"])
+def test_each_check_decides_the_exit_status(pdk, shuttle, match, read, status, tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "render", lambda *args: None)
+    monkeypatch.setattr(cli, "run_drc", lambda gds, top, t, out, deck: SimpleNamespace(violations=shuttle if deck else pdk))
+    monkeypatch.setattr(cli, "run_lvs", lambda *args: SimpleNamespace(match=match, log="log"))
+    monkeypatch.setattr(cli, "march", lambda *args: [("step", [[0]], read, 0.5)])
+    assert cli.main(["--tech", str(REPO / "tech/sky130.yaml"), "--bitcell", str(REPO / "tech/sky130_bitcell.yaml"),
+                     "--out", str(tmp_path)]) == status
