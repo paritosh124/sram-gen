@@ -31,6 +31,11 @@ jobs:
           - {name: memory 64 rows, run: pytest -n 3 -v -rP -p no:cacheprovider tests/test_macro_sim.py -k "64x8 and capacitance"}
           - {name: memory 16 rows with wire resistance, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_macro_sim.py -k "16x8 and resistance"}
           - {name: memory 64 rows with wire resistance, run: pytest -n 3 -v -rP -p no:cacheprovider tests/test_macro_sim.py -k "64x8 and resistance"}
+          - {name: full memory tt, minutes: 120, run: pytest -v -rP -p no:cacheprovider tests/test_macro_sim.py -k "64x128 and capacitance and tt"}
+          - {name: full memory ss, minutes: 120, run: pytest -v -rP -p no:cacheprovider tests/test_macro_sim.py -k "64x128 and capacitance and ss"}
+          - {name: full memory fs, minutes: 120, run: pytest -v -rP -p no:cacheprovider tests/test_macro_sim.py -k "64x128 and capacitance and fs"}
+          - {name: full memory ff, minutes: 120, run: pytest -v -rP -p no:cacheprovider tests/test_macro_sim.py -k "64x128 and capacitance and ff"}
+          - {name: full memory sf, minutes: 120, run: pytest -v -rP -p no:cacheprovider tests/test_macro_sim.py -k "64x128 and capacitance and sf"}
           - {name: build, artifact: array, run: python3 -m sramgen --tech tech/sky130.yaml --bitcell tech/sky130_bitcell.yaml --rows 4 --cols 4 --out build}
           - {name: view, artifact: circuits-and-layouts, run: python3 -m sramgen.view --tech tech/sky130.yaml --bitcell tech/sky130_bitcell.yaml --flop tech/sky130_flop.yaml --out build}
           - {name: full size, artifact: array-full-size, run: python3 -m sramgen --tech tech/sky130.yaml --bitcell tech/sky130_bitcell.yaml --rows 64 --cols 128 --no-sim --out build}
