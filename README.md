@@ -1,6 +1,6 @@
 # sram-gen
 
-SRAM macro generator for open PDKs, first target sky130. Work in progress: it builds and checks a bitcell array, and every circuit around it: precharge, column mux, sense amplifier, data latch, write driver, wordline driver, decoders, control, replica column and flip-flops. They are placed and wired into one small, complete memory with a power grid. Timing, abstract and Verilog models for use in a chip do not exist yet. After power-up, write once before the first read: until then the replica column, which times the reads, holds random data. At the hottest, highest-voltage corner point (sf, 100 °C, 1.98 V), simulation predicts that about 97% of 256 × 32 memories have no cell that fails in a read; everywhere else it is at least 99%. Nothing here has been verified on silicon.
+SRAM macro generator for open PDKs, first target sky130. Work in progress: it builds and checks a bitcell array, and every circuit around it: precharge, column mux, sense amplifier, data latch, write driver, wordline driver, decoders, control, replica column and flip-flops. They are placed and wired into one small, complete memory with a power grid. It has been checked with up to 64 rows, and simulated as a whole with 8 columns. Timing, abstract and Verilog models for use in a chip do not exist yet. At the hottest, highest-voltage corner point (sf, 100 °C, 1.98 V), simulation predicts that about 97% of 256 × 32 memories have no cell that fails in a read; everywhere else it is at least 99%. Nothing here has been verified on silicon.
 
 ## Run it
 
@@ -32,6 +32,16 @@ Without a local container, open a run on the Actions tab and download its artifa
 ngspice simulates netlists and plots waveforms. It does not draw schematics.
 
 Run the tests in the same container with `pytest`.
+
+## Rules for using the memory
+
+These come from simulation of extracted netlists without wire resistance, so the final limits will be tighter.
+
+- **Clock:** high for at least 8 ns and low for at least 5 ns. At the slowest corner point (ss, −40 °C, 1.62 V) reads fail below 7 ns high, and below 4 ns low accesses break down and stored data can be lost. It has been simulated as a whole only at 50 MHz with equal phases.
+- **Inputs:** stable from 1 ns before the rising clock edge until 0.5 ns after it.
+- **After power-up:** write once before the first read.
+- **Neighbours:** keep other deep n-wells, such as a second memory, at least 5.5 µm from its boundary.
+- **Supplies:** connect every `vdd` and `gnd` strap on the top metal to the power grid of the chip.
 
 ## Layout of the code
 

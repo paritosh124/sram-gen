@@ -19,6 +19,7 @@ CELL = load_bitcell(Path("tech/sky130_bitcell.yaml"))
 BLOCKS = {b.name: b for b in (decoder("row_low", ["a0", "a1", "a2"], "low", "wl_en"), decoder("row_high", ["a0", "a1", "a2"], "high"),
                               column_decoder(["a0", "a1"]), control(TECH.sizes["logic_delay"][2]))}
 PERIOD = 20  # ns, the 50 MHz of the design
+SHORTEST = 8, 13  # ns that the clock has to be high, and with the shortest low phase the period: see the README
 SKEW_NS = 0.1  # the clock may reach the flip-flops this much later than the control block
 
 
@@ -92,7 +93,7 @@ def test_a_wider_gate_fails_lvs(tmp_path):
     assert not run_lvs(gds, "control", spice, TECH, tmp_path / "lvs").match
 
 
-def access(tmp_path, flop_ns, high, *point):
+def access(tmp_path, flop_ns, high, *point, period=PERIOD):
     rows = {f"a{i}": f"row_a{i}" for i in range(3)}, {f"a{i}": f"row_a{i + 3}" for i in range(3)}
     parts = [(build(name, tmp_path)[0], name, nets) for name, nets in (
         ("control", {}), ("row_low", rows[0]), ("row_high", rows[1]), ("column_decoder", {f"a{i}": f"col_a{i}" for i in range(2)}))]
@@ -100,19 +101,21 @@ def access(tmp_path, flop_ns, high, *point):
     parts.append((tmp_path / "columns.gds", layout.name, {"pre_d_b": "pre_b"}))
     replica = build_replica(CELL, TECH, 64, REPLICA_CELLS, tmp_path, tmp_path / "replica.gds")
     parts.append((tmp_path / "replica.gds", replica.name, {}))
-    return access_timing(CELL, TECH, parts, LOADS, PERIOD, high, flop_ns, tmp_path / "sim", *point)
+    return access_timing(CELL, TECH, parts, LOADS, period, high, flop_ns, tmp_path / "sim", *point)
 
 
 def test_a_late_flip_flop_is_noticed(tmp_path):
     assert access(tmp_path, 3, PERIOD / 2, "tt", 27, 1.8)["idle"] > 0.9  # the wordline still rises for the access before
 
 
-@pytest.mark.parametrize("corner,temp,vdd,high", [
-    *((*point, 10) for point in FLOP_NS),
-    *((*point, high) for point in (("ss", -40, 1.62), ("ff", -40, 1.98)) for high in (8, 12))])  # the clock is not symmetric
-def test_accesses_return_the_right_data(corner, temp, vdd, high, tmp_path):
-    m = access(tmp_path, FLOP_NS[corner, temp, vdd] + SKEW_NS, high, corner, temp, vdd)
-    print(f"control, decoders and columns extracted, {corner} {temp}C {vdd}V, clock high {high} ns: "
+@pytest.mark.parametrize("corner,temp,vdd,high,period", [
+    *((*point, 10, PERIOD) for point in FLOP_NS),
+    ("ss", -40, 1.62, 12, PERIOD), ("ff", -40, 1.98, 12, PERIOD), ("ff", -40, 1.98, 8, PERIOD),  # the clock is not symmetric
+    *((*point, *SHORTEST) for point in (("ss", -40, 1.62), ("ss", 100, 1.62), ("sf", -40, 1.62)))])
+def test_accesses_return_the_right_data(corner, temp, vdd, high, period, tmp_path):
+    m = access(tmp_path, FLOP_NS[corner, temp, vdd] + SKEW_NS, high, corner, temp, vdd, period=period)
+    print(f"control, decoders, replica and columns extracted, cells and wordline drivers from schematics, no wire resistance, "
+          f"{corner} {temp}C {vdd}V, clock high {high} of {period} ns: "
           + ", ".join(f"{k} {v:.3f}" if isinstance(v, float) else f"{k} {v}" for k, v in m.items()))
     assert m["stored"] and m["read"] == EXPECTED
     assert -0.1 < m["replica_lag"][0] and m["replica_lag"][1] < 0.2

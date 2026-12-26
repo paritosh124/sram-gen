@@ -81,7 +81,7 @@ Wordline drivers must fit the row pitch. Column circuits must fit the width of f
 
 Interface timing: address, data and controls are sampled on the rising edge of `clk`. Read data is valid before the next rising edge and holds during writes. `csb` and `web` are active low.
 
-An access lasts while `clk` is high, so both clock phases have a minimum. High: the read must finish, which at the slow corner takes about 6.5 ns. Low: the wordline has to close and the bitlines have to be precharged again. The accesses are simulated at 50 MHz with the clock high for 8, 10 and 12 ns. Shorter phases are not allowed until characterization gives the exact limits. The clock may reach the flip-flops up to 0.1 ns later than the control block.
+An access lasts while `clk` is high, so both clock phases have a minimum. High: the read must finish, which at ss, −40 °C, 1.62 V takes between 6 and 7 ns (control, decoders, replica and columns extracted, without wire resistance). Low: the wordline has to close and the bitlines have to be precharged again. That takes between 3 and 4 ns at the same point; a shorter phase opens the next wordline on bitlines that were not precharged. The rule for users is 8 ns high and 5 ns low, and the tests simulate accesses at those limits. The clock may reach the flip-flops up to 0.1 ns later than the control block.
 
 The sense amplifier alone does not keep its data: its output falls back when the clock goes low. A latch behind it, open while the sense enable is high, keeps the data until the next read.
 
@@ -97,7 +97,7 @@ Three things are shared, so LVS cannot find a mistake in them. Transistor sizes 
 
 ### Power
 
-The grid is a generator output with stated strap width and spacing. Straps on met4 bring the supplies to the macro edge for the chip grid. Extraction includes wire resistance on supplies and bitlines, so voltage drop is simulated rather than only hand-calculated. No diffusion is more than 15 µm from a tap of its own well.
+The grid is a generator output with stated strap width and spacing. Straps on met4 bring the supplies to the macro edge for the chip grid. The extracted netlist of the whole memory can include the resistance of every wire, so the drop at the periphery is simulated. The bitcells are an exception: Magic connects their ground terminals to the pin itself. By hand, a ground wire of the array has about 0.74 Ω/µm. Fed from both ends of 64 rows, that is 20 Ω in the middle, or about 1 mV for the current of one cell. Straps are 1.18 µm wide above the array, enough for a via4 of the chip's grid, and every one of them is a pin. No diffusion is more than 15 µm from a tap of its own well.
 
 Every foundry core cell lies in deep n-well, and the array ends exactly at its edge. SkyWater requires n-well to reach at least 0.4 µm beyond deep n-well (nwell.5) and deep n-well to extend 1.03 µm under the n-well around an opening (nwell.6). The macro therefore puts one deep n-well under the array and the circuits beside it, closed by an n-well ring at least 1.43 µm wide on `vpb`. Without the ring, `vnb` touches the chip substrate. N-well on another net must also stay 4.5 µm away from the deep n-well (nwell.7), so the circuits beside the array have to lie inside the same ring. Neither KLayout deck checks nwell.5 and nwell.7; Magic's full DRC does.
 
