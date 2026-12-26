@@ -8,7 +8,16 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Test on bare runner
+      - name: Free disk space
         run: |
-          pip install pytest
-          pytest -v
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+      - name: Pull tool image
+        run: |
+          docker pull "$(cat env/image.txt)"
+          docker image ls --digests
+          df -h /
+      - name: Test in container
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work --user root -e PDK=sky130A \
+            "$(cat env/image.txt)" --skip bash -lc 'echo PDK_ROOT=$PDK_ROOT; pytest -v -p no:cacheprovider'
