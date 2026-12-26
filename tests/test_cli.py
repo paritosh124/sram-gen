@@ -20,6 +20,13 @@ def test_builds_and_checks_an_array(tmp_path):
         assert (tmp_path / "out" / name).stat().st_size > 0
 
 
+def test_simulation_can_be_skipped(tmp_path):
+    run = sramgen(tmp_path / "out", "--no-sim")
+    print(run.stdout, run.stderr)
+    assert run.returncode == 0 and "simulation: skipped" in run.stdout
+    assert not (tmp_path / "out/sim").exists()
+
+
 def test_a_bad_array_fails(tmp_path):
     (tmp_path / "tech").mkdir()
     text = (REPO / "tech/sky130_bitcell.yaml").read_text()

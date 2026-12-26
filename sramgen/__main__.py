@@ -18,16 +18,17 @@ def main(argv=None) -> int:
     parser.add_argument("--bitcell", type=Path, required=True, help="bitcell data (YAML)")
     parser.add_argument("--rows", type=int, default=2)
     parser.add_argument("--cols", type=int, default=2)
+    parser.add_argument("--no-sim", action="store_true", help="skip the simulation, for arrays too large for it")
     parser.add_argument("--out", type=Path, default=Path("build"), help="folder for the results")
     args = parser.parse_args(argv)
     try:
-        return build(load_tech(args.tech), load_bitcell(args.bitcell), args.rows, args.cols, args.out)
+        return build(load_tech(args.tech), load_bitcell(args.bitcell), args.rows, args.cols, args.out, not args.no_sim)
     except (ToolError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
 
-def build(t, b, rows: int, cols: int, out: Path) -> int:
+def build(t, b, rows: int, cols: int, out: Path, simulate: bool) -> int:
     """Write the array and its reports to `out`. Returns 0 if every check passed, else 1."""
     circuit = array_circuit(b, rows, cols)
     out.mkdir(parents=True, exist_ok=True)
@@ -45,6 +46,9 @@ def build(t, b, rows: int, cols: int, out: Path) -> int:
         violations += [v for v in found if v not in known]
     lvs = run_lvs(gds, layout.name, spice, t, out / "lvs")
     print(f"LVS: {'match' if lvs.match else 'NO MATCH'} ({lvs.log})")
+    if not simulate:
+        print("simulation: skipped")
+        return int(bool(violations) or not lvs.match)
     bits = [[(row + col) % 2 for col in range(cols)] for row in range(rows)]
     steps = march(t, gds, layout.name, bits, out / "sim", *t.nominal)
     for what, expected, read in steps:
