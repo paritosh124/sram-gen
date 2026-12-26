@@ -32,6 +32,13 @@ layers:
   wire1_label: [68, 5]
   via1: [68, 44]
   wire2: [69, 20]
+  via2: [69, 44]
+  wire3: [70, 20]
+  via3: [70, 44]
+  wire4: [71, 20]
+  wire4_pin: [71, 16]
+  wire4_label: [71, 5]
+  deep_well: [64, 18]
 
 # Distances in micrometres, from the SkyWater periphery rules; the rule is named behind each. `x_y` is how far x reaches
 # beyond y, and `_end` the larger value that one of two adjacent sides needs.
@@ -77,6 +84,30 @@ rules:
   wire2_width: 0.14               # m2.1
   wire2_via1: 0.055               # m2.4
   wire2_via1_end: 0.085           # m2.5
+  wire2_space: 0.14               # m2.2
+  via1_space: 0.17                # via.2
+  via2_size: 0.2                  # via2.1a
+  via2_space: 0.2                 # via2.2
+  wire2_via2: 0.04                # via2.4
+  wire2_via2_end: 0.085           # via2.5
+  wire3_via2: 0.065               # m3.4
+  wire3_via2_end: 0.065           # m3.4
+  wire3_space: 0.3                # m3.2
+  wire3_area: 0.24                # m3.6
+  via3_size: 0.2                  # via3.1
+  via3_space: 0.2                 # via3.2
+  wire3_via3: 0.06                # via3.4
+  wire3_via3_end: 0.09            # via3.5
+  wire4_via3: 0.065               # m4.3
+  wire4_via3_end: 0.065           # m4.3
+  wire4_space: 0.3                # m4.2
+  route_width: 0.33               # chosen, not a rule: wires of the router, wide enough for the vias at both ends
+  route_pitch: 0.7                # chosen, not a rule: a via with its metal fits beside another one
+  power_width: 1.0                # chosen, not a rule: vertical supply wires on the fourth metal
+  power_pitch: 5.0                # chosen, not a rule: vdd and gnd in turn
+  deep_well_overlap: 1.03         # nwell.6, deep n-well under the ring
+  deep_well_edge: 0.4             # nwell.5, ring beyond the deep n-well
+  ring_gap: 2.0                   # chosen, not a rule: from the circuits to the ring, more than nwell.2a
 
 # Transistor sizes of the periphery, chosen by simulation: width, then number in parallel, then length if not the shortest
 sizes:

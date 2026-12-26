@@ -10,8 +10,8 @@ import numpy as np
 
 from .common import ToolError, require_file
 
-CONDUCTORS = ("local", "wire1", "wire2")
-VIAS = {"local_via": ("local", "wire1"), "via1": ("wire1", "wire2")}
+CONDUCTORS = ("local", "wire1", "wire2", "wire3", "wire4")
+VIAS = {"local_via": ("local", "wire1"), "via1": ("wire1", "wire2"), "via2": ("wire2", "wire3"), "via3": ("wire3", "wire4")}
 
 
 @dataclass(frozen=True)
@@ -97,6 +97,28 @@ def metal_nets(gds: Path, top: str, t) -> list:
         members.setdefault(trace.net(i), []).append(i)
     return [MetalNet(tuple(sorted(trace.names.get(net, ()))), taps.get(net, 0),
                      (*boxes[shapes][:, :2].min(axis=0), *boxes[shapes][:, 2:].max(axis=0))) for net, shapes in members.items()]
+
+
+def _inside(polygon) -> tuple:
+    """A point well inside a polygon: the middle if possible, or else that of the largest cell between its corners."""
+    (x0, y0), (x1, y1) = polygon.bounding_box()
+    if polygon.contain(((x0 + x1) / 2, (y0 + y1) / 2)):
+        return (x0 + x1) / 2, (y0 + y1) / 2
+    xs, ys = (sorted({float(p[k]) for p in polygon.points}) for k in (0, 1))
+    cells = [((b - a) * (d - c), (a + b) / 2, (c + d) / 2) for a, b in zip(xs, xs[1:]) for c, d in zip(ys, ys[1:])]
+    return next((x, y) for _, x, y in sorted(cells, reverse=True) if polygon.contain((x, y)))
+
+
+def named_shapes(gds: Path, top: str, t, layers: tuple) -> list:
+    """(layer, box, name) of every polygon on `layers`; the name is None for a net without one."""
+    trace = _Trace(gds, top, t)
+    out = []
+    for layer in layers:
+        for polygon in trace.drawn.get(tuple(t.layers[layer]), []):
+            (x0, y0), (x1, y1) = polygon.bounding_box()
+            names = trace.names.get(trace.net(trace.layers[layer].at(_inside(polygon))), {None})
+            out.append((layer, tuple(round(float(v), 6) for v in (x0, y0, x1, y1)), min(names, key=str)))
+    return out
 
 
 def supply_wires(gds: Path, top: str, t, layer: str) -> list:

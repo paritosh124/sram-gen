@@ -23,7 +23,7 @@ def _end(t, bitlines: dict, first: str):
         if i % 2:
             row.append(p("pre_b", net, "vdd"))
             left = "vdd"
-    ports = {net: Port(x, up=True) for net, x in bitlines.items()}
+    ports = {net: Port(x, up=True) for net, x in bitlines.items()} | {"pre_b": None, "rwe": None}
     return draw("replica_end", row, fingers("rwe", first, "gnd", *size(t, "replica_pull")), t, ports=ports)
 
 

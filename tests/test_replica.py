@@ -44,8 +44,10 @@ def test_another_number_of_joined_wordlines_fails_lvs(tmp_path):
 
 def test_the_idle_wordlines_are_on_the_ground_metal(tmp_path):
     gds, _, layout = build(tmp_path, 8, 3)
-    assert {net.names for net in metal_nets(gds, layout.name, TECH) if net.taps} == {
-        ("gnd",), ("gnd_array",), ("gnd_well",), ("vdd_array",), ("vdd_columns",), ("vdd_well",)}
+    left = {net.names: net.box[0] for net in metal_nets(gds, layout.name, TECH) if net.names}
+    assert left["gnd_array",] < 0 and left["rwl",] < 0  # both reach the bar beside the array, whose edge is at 0
+    assert not left.keys() - {("gnd",), ("gnd_array",), ("gnd_well",), ("vdd_array",), ("vdd_columns",), ("vdd_well",),
+                              ("pre_b",), ("rwe",), ("rbl",), ("rwl",)}
 
 
 @pytest.mark.parametrize("joined", [0, 8])
