@@ -9,7 +9,7 @@ from sramgen.circuits.macro import macro_circuit
 from sramgen.flop import load_flop
 from sramgen.macro import build_macro
 from sramgen.tech import load_tech
-from sramgen.verify import metal_nets, run_drc, run_lvs, run_magic_drc
+from sramgen.verify import metal_nets, run_antenna, run_drc, run_lvs, run_magic_drc
 
 TECH = load_tech(Path("tech/sky130.yaml"))
 CELL = load_bitcell(Path("tech/sky130_bitcell.yaml"))
@@ -56,6 +56,12 @@ def test_macro_matches_schematic(rows, tmp_path):
     result = run_lvs(gds, made.name, spice, TECH, tmp_path / "lvs")
     print(result.log.read_text()[-6000:])
     assert result.match
+
+
+@pytest.mark.parametrize("rows", [16, 64])
+def test_no_wire_collects_too_much_charge_for_its_gates(rows, tmp_path):
+    gds, _, made = build(tmp_path, rows)
+    assert run_antenna(gds, made.name, TECH, tmp_path / "antenna") == []
 
 
 def test_two_swapped_address_bits_fail_lvs(tmp_path):

@@ -51,6 +51,37 @@ close $fp""", tech, workdir)
     return DrcReport(violations)
 
 
+def run_antenna(gds: Path, top: str, tech, workdir: Path) -> list:
+    """What Magic reports about wires that collect too much charge for the gates on them during manufacturing."""
+    workdir = make_dir(workdir)
+    report = workdir / "antenna.txt"
+    report.unlink(missing_ok=True)
+    out = run_magic(f"""{load_gds_script(require_file(gds), top)}
+flatten flat_copy
+load flat_copy
+select top cell
+extract do local
+extract no capacitance
+extract no coupling
+extract no resistance
+extract no adjust
+extract do unique
+extract all
+feedback clear
+antennacheck debug
+antennacheck
+set fp [open {{{report}}} w]
+puts $fp "found [feedback count]"
+close $fp""", tech, workdir)
+    if "antennacheck finished" not in out:
+        raise ToolError("magic did not finish the antenna check")
+    found = int(require_file(report).read_text().split()[1])
+    lines = [line for line in out.splitlines() if line.startswith(("Antenna violation", "Effective antenna ratio"))]
+    if bool(found) != bool(lines):
+        raise ToolError(f"antenna check: {found} errors, but {len(lines)} lines about them")
+    return lines
+
+
 def run_drc(gds: Path, top: str, tech, workdir: Path, deck: Path = None) -> DrcReport:
     """A KLayout rule deck, by default the one in the PDK."""
     workdir = make_dir(workdir)

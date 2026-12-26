@@ -1,10 +1,11 @@
 import os
 from pathlib import Path
 
+import gdstk
 import pytest
 
 from conftest import HD, INV
-from sramgen.verify import ToolError, run_drc, run_lvs, run_magic_drc, run_sim
+from sramgen.verify import ToolError, run_antenna, run_drc, run_lvs, run_magic_drc, run_sim
 from sramgen.verify.common import run_tool
 from sramgen.verify.lvs import check_capacitors, extract, is_match
 
@@ -16,6 +17,22 @@ def run_shuttle_drc(gds, top, tech, workdir):
 @pytest.fixture(params=[run_drc, run_shuttle_drc, run_magic_drc], ids=["klayout", "shuttle", "magic"])
 def drc(request):
     return request.param
+
+
+@pytest.mark.parametrize("width,clean", [(1, True), (100, False)])
+def test_antenna_check_sees_a_large_plate_on_a_gate(width, clean, tech, tmp_path):
+    cell = gdstk.Cell("plate")
+    for layer, low, high in (
+            ("diffusion", (0, 0), (1, 0.65)), ("n_implant", (-0.2, -0.2), (1.2, 0.85)), ("gate", (0.425, -0.6), (0.575, 0.8)),
+            ("gate", (0.35, -0.8), (0.65, -0.45)), ("contact", (0.415, -0.71), (0.585, -0.54)),
+            ("local", (0.33, -0.8), (0.67, -0.45)), ("local_via", (0.415, -0.71), (0.585, -0.54)),
+            ("wire1", (0.3, -3), (0.7, -0.4)), ("wire1", (0, -2 - width), (2 * width, -2))):
+        number, datatype = tech.layers[layer]
+        cell.add(gdstk.rectangle(low, high, layer=number, datatype=datatype))
+    library = gdstk.Library()
+    library.add(cell)
+    library.write_gds(tmp_path / "plate.gds")
+    assert (run_antenna(tmp_path / "plate.gds", "plate", tech, tmp_path / "check") == []) == clean
 
 
 def test_drc_clean_layout(drc, drc_gds, tech, tmp_path):
