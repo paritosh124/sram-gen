@@ -7,7 +7,7 @@ import pytest
 
 from sramgen.bitcell import Axis, load_bitcell
 from sramgen.netlist import Circuit
-from tools.fetch_bitcells import verify
+from tools.fetch import verify
 
 MANIFEST = Path("third_party/bitcells.sha256")
 FILES = Path("third_party/bitcells")

@@ -1,60 +1,50 @@
-"""Tile a bitcell into an array. Everything about the cell comes from `Bitcell`."""
+"""Tile a bitcell and its edge cells into an array. Everything about the cells comes from `Bitcell`."""
 import math
 from dataclasses import dataclass
 from pathlib import Path
 
 import gdstk
 
-from .interface import array_name, check_size, net_name
+from .interface import array_name, net_name
 
 
 @dataclass(frozen=True)
 class ArrayLayout:
     name: str
-    bbox: tuple  # everything drawn, including overhang and end rows
-    boundary: tuple  # the bitcells alone: columns and rows times the pitch
+    bbox: tuple  # everything drawn, including overhang
+    boundary: tuple  # the grid, including edge cells
     pins: dict  # name -> (layer/texttype, x, y) of its lowest, leftmost label
 
 
-def placements(b, rows: int):
-    """(row, cell) for every row, including the end rows below and above the array."""
-    ends = len(b.end_rows)
-    for row in range(-ends, rows + ends):
-        if 0 <= row < rows:
-            yield row, b
-        else:
-            yield row, b.end_rows[-row - 1 if row < 0 else row - rows]
-
-
-def _load(cell):
+def _load(cell, roles):
     """The cell flattened, with its pin labels removed and returned separately."""
     source = gdstk.read_gds(cell.gds)
     flat = next(c for c in source.cells if c.name == cell.name).copy(cell.name).flatten()
-    labels = [label for label in flat.labels if label.text in cell.ports]
+    labels = [label for label in flat.labels if label.text in roles]
     flat.remove(*flat.labels)
     return flat, labels
 
 
 def build_array(b, rows: int, cols: int, out_gds: Path) -> ArrayLayout:
-    """Mirror cells about their origin in odd columns and rows, so neighbours share contacts."""
-    check_size(b, rows, cols)
-    loaded = {cell.name: _load(cell) for cell in [b, *b.end_rows]}
-
+    columns, lines = b.columns.sequence("cols", cols), b.rows.sequence("rows", rows)
+    order = {name: i for i, name in enumerate(b.columns.sizes)}
+    loaded = {}
     top = gdstk.Cell(array_name(rows, cols))
     pins = {}
-    for row, spec in placements(b, rows):
-        cell, labels = loaded[spec.name]
-        for col in range(cols):
-            flip_x = b.mirror_x and col % 2 == 1
-            flip_y = b.mirror_y and row % 2 == 1
-            x = (col + flip_x) * b.pitch_x
-            y = (row + flip_y) * b.pitch_y
-            top.add(gdstk.Reference(cell, (x, y), rotation=math.pi if flip_x else 0,
-                                    x_reflection=flip_x != flip_y))
+    for row_name, y0, row in lines:
+        for column_name, x0, col in columns:
+            key, orientation = b.tiles[row_name][order[column_name]]
+            if key not in loaded:
+                loaded[key] = _load(b.cells[key], b.roles)
+            cell, labels = loaded[key]
+            flip_x, flip_y = orientation in ("MY", "R180"), orientation in ("MX", "R180")
+            x = x0 + flip_x * b.columns.sizes[column_name]
+            y = y0 + flip_y * b.rows.sizes[row_name]
+            top.add(gdstk.Reference(cell, (x, y), rotation=math.pi if flip_x else 0, x_reflection=flip_x != flip_y))
             for label in labels:
                 lx, ly = label.origin
                 at = (x - lx if flip_x else x + lx, y - ly if flip_y else y + ly)
-                name = net_name(b, label.text, row, col, rows)
+                name = net_name(b, label.text, row, col)
                 top.add(gdstk.Label(name, at, layer=label.layer, texttype=label.texttype))
                 pins.setdefault(name, (f"{label.layer}/{label.texttype}", *at))
 
@@ -62,4 +52,5 @@ def build_array(b, rows: int, cols: int, out_gds: Path) -> ArrayLayout:
     out.add(top, *(cell for cell, _ in loaded.values()))
     out.write_gds(out_gds)
     (x0, y0), (x1, y1) = top.bounding_box()
-    return ArrayLayout(top.name, (x0, y0, x1, y1), (0, 0, cols * b.pitch_x, rows * b.pitch_y), pins)
+    return ArrayLayout(top.name, (x0, y0, x1, y1), (0, 0, b.columns.length("cols", cols), b.rows.length("rows", rows)),
+                       pins)

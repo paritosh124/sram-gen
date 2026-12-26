@@ -1,6 +1,6 @@
 # Design: generic SRAM generator, first target sky130
 
-Date: 2026-12-26. Status: approved.
+Date: 2026-12-26. Status: approved; bitcell changed and gates tightened after an independent review the same day.
 
 ## Intent
 
@@ -30,14 +30,20 @@ Build an SRAM macro entirely from code with open-source tools, written so the sa
 
 - Open tools only: Python, gdsfactory, ngspice, Magic, Netgen, KLayout, a Verilog simulator.
 - Tools run on GitHub Actions runners with pinned tool and PDK versions; nothing needs installing on a developer machine.
-- The foundry bitcell library `sky130_fd_bd_sram` uses special design rules, so open DRC decks can report errors inside the array.
-- The bitcell is the foundry dual-port cell `openram_dp_cell`, pitch 3.12 × 1.975 µm. The macro uses port 0; port 1's wordline is held low. (Changed on 2026-12-26 from the single-port cell: the single-port cell alone reports 27 violations in the open KLayout deck and no reference array exists for comparison, while the dual-port cell and the PDK's 1 KB macro report none. Cost: a larger array.)
+- The bitcell is the foundry single-port cell `sram_sp_cell_opt1` with its `opt1a` version in alternate rows, 1.2 × 1.58 µm, surrounded by the foundry's own row ends, column ends, corners and strap cells. All are used unmodified.
+- The core cells break ordinary logic rules on purpose. Alone, the bitcell reports violations in the open decks because its shapes are cut at the cell edge. Only a complete array can be judged.
+- Assumed shuttle: ChipFoundry; the owner has not booked one. Its precheck (`cf-precheck`, pinned in `tools/fetch.py`) decides what is accepted, and it refuses any layout containing the OpenRAM cells, including the dual-port cell.
+
+### Why the bitcell changed twice
+
+The design first named the single-port cell, then moved to the dual-port cell `openram_dp_cell` because the single-port cell alone failed the open deck. That reason was wrong: the failures were edge effects. The dual-port cell is refused by the shuttle precheck by name and is 3.2 times larger. The macro `sram22_256x32m4w8`, built on single-port cells, is nearly clean in both decks (0 and 1 violations).
 
 ## Approaches considered
 
 | Approach | Trade-off |
 |---|---|
 | Use OpenRAM | Fastest, but little of the design is ours |
+| Use an SRAM22 macro as is | Same size and mux as ours, reported working in silicon at 1.8 V and 25 MHz; nothing would be designed here, and it uses some core cells of its own that need waivers |
 | **Own periphery generator with foundry bitcell (chosen)** | Reusable and understood; much more work; the bitcell stays process-specific |
 | Own generator and own bitcell | Most portable; far larger, and cell stability must be proven by us |
 
@@ -45,20 +51,26 @@ Build an SRAM macro entirely from code with open-source tools, written so the sa
 
 ### Organization
 
-With a 4:1 column mux the array is 64 rows × 128 columns, about 399 × 126 µm. Ports: `clk`, `csb`, `web`, `addr[7:0]`, `din[31:0]`, `dout[31:0]`.
+With a 4:1 column mux the array is 64 rows × 128 columns, about 321 × 105 µm with its edge cells.
+
+The array is a grid described in the bitcell adapter: a repeated unit of two columns and two rows, strap columns between bit columns, and edge cells on all four sides. A substrate strap and a well strap alternate, so every well strip and substrate strip is tied to its supply in every row. SRAM22 straps every fourth column instead and is denser, but it needs tap rows made of cells that are not in the foundry library. The strap columns cost about half the array width; that is the price of using foundry cells only.
+
+One known compromise: the library has no substrate strap for the lower row of each pair, so both rows use `wlstrap_p`. The versions differ in a mask marker layer only. SkyWater should be asked about it before tapeout.
+
+Ports: `clk`, `csb`, `web`, `addr[7:0]`, `din[31:0]`, `dout[31:0]`.
 
 ### Code layers
 
 | Layer | Contents | Changes per process |
 |---|---|---|
 | Technology file | Layers, design rules, device and model names, corners, supply | Yes |
-| Bitcell adapter | Cell and edge-cell GDS and SPICE, pitch, pin positions, mirroring rules, allowed DRC waivers | Yes |
+| Bitcell adapter | Cell and edge-cell GDS and SPICE, sizes, port roles, the array grid with cell orientations | Yes |
 | Device generator | Transistors with width, length and fingers, contacts, taps, built from the rules | No |
 | Leaf cells | Gates, wordline driver, precharge, column mux, sense amplifier, write driver, flip-flop wrapper | No |
 | Assembly and routing | Array tiling, pitch matching, track-based routing, power grid | No |
 | Verification and export | DRC, LVS, extraction, simulation, Liberty, LEF | Tool settings only |
 
-Wordline drivers must fit the row pitch. Column circuits must fit four cell widths.
+Wordline drivers must fit the row pitch. Column circuits must fit the width of four bit columns with their straps, 10 µm. The column mux uses transmission gates, because it carries both full-swing writes and reads near the supply.
 
 ### Read and write
 
@@ -77,31 +89,36 @@ The schematic netlist is generated from the circuit description, not from the dr
 
 ### Power
 
-The grid is a generator output with stated strap width and spacing. Extraction includes wire resistance on supplies and bitlines, so voltage drop is simulated rather than only hand-calculated.
+The grid is a generator output with stated strap width and spacing. Straps on met4 bring the supplies to the macro edge for the chip grid. Extraction includes wire resistance on supplies and bitlines, so voltage drop is simulated rather than only hand-calculated. No diffusion is more than 15 µm from a tap of its own well.
 
 ## Verification gates
 
-1. DRC: zero violations in the PDK's KLayout deck (`sky130A_mr.drc`), with no waivers. Magic's deck reports 404 violations on the foundry cell alone, so it gates periphery cells only.
-2. LVS: unique match.
-3. Simulation on the extracted netlist, trimmed to the critical paths for speed: tt, ss, ff, sf, fs; −40, 27, 100 °C; 1.62, 1.8, 1.98 V.
-4. Function: a March C− test on the Verilog model, and read and write patterns on a small extracted macro.
-5. Monte Carlo: bitcell read and write margin, sense amplifier offset against available bitline swing.
-6. Target: 50 MHz at the slow corner. This is a proposal, not a measured capability.
+1. DRC: zero violations in the PDK's KLayout deck and in the shuttle's current deck. Both are prechecks with part of the rules, not foundry signoff.
+2. Magic DRC on the whole macro: errors are allowed only inside the core marker (`areaid.ce`) of unmodified foundry cells. Generated shapes never carry that marker.
+3. LVS: unique match, with no property or port difference in any cell. Well and substrate connections are part of the comparison.
+4. Simulation on the extracted netlist, trimmed to the critical paths for speed: tt, ss, ff, sf, fs; −40, 27, 100 °C; 1.62, 1.8, 1.98 V. It covers read, write over the opposite value, and unselected columns in a written row (half-select).
+5. Function: a March C− test on the Verilog model, and read and write patterns on a small extracted macro.
+6. Margins, by Monte Carlo with mismatch: bitcell read stability and write margin, and sense amplifier offset against the bitline difference at the moment the sense enable fires.
+7. Liberty and LEF: setup, hold, clock to output, power and pin capacitance at each corner; blockages, pins and antenna data. Both are read back by OpenROAD without errors.
+8. The shuttle's own precheck passes on the macro placed in its user project.
+9. Target: 50 MHz at the slow corner. This is a proposal, not a measured capability.
+
+Final signoff and any waiver for the core cells come from SkyWater through the shuttle. Passing the gates above does not replace that.
 
 Limit: ordinary Monte Carlo cannot prove the failure rate needed for 8,192 cells. The design relies on the foundry cell for that.
 
 ## Portability proof
 
-The GF180 documentation I searched offers finished SRAM macros and no separate bitcell library. So the second-process test is limited to device generator and leaf cells building DRC and LVS clean on GF180 with no code changes. A full GF180 macro needs a bitcell first.
+GF180 has no separate bitcell library, only bitcell layouts inside its released macros. So the second-process test is limited to device generator and leaf cells building DRC and LVS clean on GF180 with no code changes. A full GF180 macro needs a bitcell first.
 
 ## Milestones
 
 | Step | Done when |
 |---|---|
 | M0 environment | A sample cell passes DRC, LVS and simulation from one command |
-| M1 bitcell adapter | 2 × 2 array passes DRC, LVS and read/write simulation |
-| M2 leaf cells | Each passes DRC, LVS and its own testbench |
-| M3 small macro | 16 words × 8 bits works end to end after extraction |
+| M1 bitcell adapter | Arrays with all edges pass DRC in both decks, LVS and read/write simulation |
+| M2 leaf cells | Each passes DRC, LVS and its own testbench, in this order: bitcell margins; column path (precharge, mux, sense amplifier, write driver); wordline driver at the 1.58 µm row pitch; decoder, flip-flops and control |
+| M3 small macro | 64 rows × 8 columns works end to end after extraction, so bitlines have their full length |
 | M4 full macro | 256 × 32 passes all gates and exports all deliverables |
 | M5 portability | GF180 leaf cells build and pass |
 
@@ -109,10 +126,12 @@ M3 comes before scaling so that integration problems show up early.
 
 ## Left to the builder
 
-Transistor sizing, exact bitcell variant, routing algorithm details, repository layout.
+Transistor sizing, routing algorithm details, repository layout.
 
 ## Sources
 
 - <https://foss-eda-tools.googlesource.com/skywater-pdk/libs/sky130_fd_bd_sram/>
 - <https://openlane-docs.readthedocs.io/en/latest/tutorials/openram.html>
 - <https://gf180mcu-pdk.readthedocs.io/en/latest/IPs/SRAM/sram.html>
+- <https://github.com/chipfoundry/cf-precheck>
+- <https://github.com/ucb-substrate/sram22_sky130_macros>

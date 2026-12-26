@@ -8,7 +8,7 @@ The tools run in one pinned container (about 12 GB unpacked), with nothing else 
 
 ```sh
 docker run --rm -v "$PWD:/work" -w /work --user root -e PDK=sky130A "$(cat env/image.txt)" --skip bash -lc '
-  python3 tools/fetch_bitcells.py
+  python3 tools/fetch.py
   python3 -m sramgen --tech tech/sky130.yaml --bitcell tech/sky130_bitcell.yaml --rows 4 --cols 4 --out build'
 ```
 
@@ -25,9 +25,9 @@ Run the tests in the same container with `pytest`.
 | `tech/` | Everything specific to the process and the bitcell |
 | `sramgen/` | The generator, with no process or port names in it |
 | `sramgen/verify/` | DRC (KLayout, Magic), LVS (Magic, Netgen) and simulation (ngspice) runners |
-| `tools/fetch_bitcells.py` | Fetches the foundry cells at a pinned commit and checks their hashes |
+| `tools/fetch.py` | Fetches the foundry cells and the ChipFoundry precheck rules at pinned commits and checks their hashes |
 
-The foundry cells are not part of this repository. They come from the SkyWater `sky130_fd_bd_sram` library under the Apache License 2.0.
+The foundry cells are not part of this repository. They come from the SkyWater `sky130_fd_bd_sram` library under the Apache License 2.0. The precheck rules come from `chipfoundry/cf-precheck` under the GNU GPLv3.
 
 - [Design](docs/superpowers/specs/2026-12-26-sram-generator-design.md)
 - [Plan](docs/superpowers/plans/2026-12-26-sram-gen-m0-m1.md)

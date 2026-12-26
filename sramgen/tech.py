@@ -15,11 +15,13 @@ class Tech:
     temps: list
     voltages: list
     nominal: list  # corner, temperature, voltage
+    device_prefix: str  # start of the name of every device model
     model_lib: str
     magicrc: str
     netgen_setup: str
     drc_style: str
-    klayout_deck: str
+    klayout_deck: str  # in the PDK
+    shuttle_deck: Path  # the same rules as checked by the shuttle operator
     klayout_options: dict
     klayout_layers: str
 
@@ -29,5 +31,6 @@ class Tech:
 
 def load_tech(path: Path) -> Tech:
     data = load(path, Tech)
+    data["shuttle_deck"] = Path(path).resolve().parent.parent / data["shuttle_deck"]
     data["layers"] = {k: tuple(v) for k, v in data["layers"].items()}
     return Tech(**data)

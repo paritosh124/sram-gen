@@ -1,37 +1,72 @@
-# Dual-port foundry bitcell from sky130_fd_bd_sram. Paths are relative to `root`.
+# Single-port foundry bitcell of sky130_fd_bd_sram and the cells that surround it. Paths are relative to `root`.
 root: third_party/bitcells/cells
-name: sky130_fd_bd_sram__openram_dp_cell
-ports: [BL0, BR0, BL1, BR1, WL0, WL1, VDD, GND]
-# What each port does. Bitlines and wordlines are listed by access port; access port 0 is the one in use.
+name: sky130_fd_bd_sram__sram_sp_cell_opt1
+ports: [BL, BR, VGND, VPWR, VPB, VNB, WL]
+storage: [Q, Q_bar]   # internal nodes, true then complement
+spice: sram_sp_cell_opt1/sky130_fd_bd_sram__sram_sp_cell_opt1.spice   # for simulation, without parasitic devices
+
+# What each port or pin label does, in every cell below. BL1 of the column end is next to BR of the bitcell.
 roles:
-  bitline: [BL0, BL1]
-  bitline_bar: [BR0, BR1]
-  wordline: [WL0, WL1]
-  power: [VDD]
-  ground: [GND]
-storage: [q, q_bar]   # internal nodes, true then complement
-pitch_x: 3.12
-pitch_y: 1.975
-gds: openram_dp_cell/sky130_fd_bd_sram__openram_dp_cell.gds
-spice: openram_dp_cell/sky130_fd_bd_sram__openram_dp_cell.base.spice     # for simulation
-lvs_spice: openram_dp_cell/sky130_fd_bd_sram__openram_dp_cell.lvs.spice  # for layout versus schematic
-mirror_x: true
-mirror_y: true
-rows_multiple_of: 2   # the cap row above the array only fits on an unmirrored dummy row
-# The vendor's lvs.spice gives the two parasitic PFETs as W=0.07 L=0.15. The layout, and the vendor's
-# own lvs.calibre.spice, give W=0.14 L=0.08.
-lvs_corrections:
-  "sky130_fd_pr__special_pfet_latch W=0.07 L=0.15": "sky130_fd_pr__special_pfet_latch W=0.14 L=0.08"
-# Rows that close the top and bottom of the array, listed from the array outward.
-end_rows:
-  - name: sky130_fd_bd_sram__openram_dp_cell_dummy
-    ports: [BL0, BR0, BL1, BR1, WL0, WL1, VDD, GND]
-    gds: openram_dp_cell_dummy/sky130_fd_bd_sram__openram_dp_cell_dummy.gds
-    lvs_spice: openram_dp_cell_dummy/sky130_fd_bd_sram__openram_dp_cell_dummy.lvs.spice
-  - name: sky130_fd_bd_sram__openram_dp_cell_cap_col
-    ports: [BL0, BR0, BL1, BR1, VDD]
-    gds: openram_dp_cell_cap_col/sky130_fd_bd_sram__openram_dp_cell_cap_col.gds
-    lvs_spice: openram_dp_cell_cap_col/sky130_fd_bd_sram__openram_dp_cell_cap_col.lvs.spice
+  BL: bitline
+  BR: bitline_bar
+  BL0: bitline
+  BL1: bitline_bar
+  WL: wordline
+  VPWR: power
+  VPB: power
+  VGND: ground
+  VNB: ground
+
+# Only cells that hold devices have ports and a netlist. The "a" versions differ in mask markers only.
+cells:
+  opt1: {name: sky130_fd_bd_sram__sram_sp_cell_opt1, dir: sram_sp_cell_opt1, ports: [BL, BR, VGND, VPWR, VPB, VNB, WL]}
+  opt1a: {name: sky130_fd_bd_sram__sram_sp_cell_opt1a, dir: sram_sp_cell_opt1a, ports: [BL, BR, VGND, VPWR, VPB, VNB, WL]}
+  colend: {name: sky130_fd_bd_sram__sram_sp_colend, dir: sram_sp_colend, ports: [BL1, VPWR, VGND, BL0]}
+  colenda: {name: sky130_fd_bd_sram__sram_sp_colenda, dir: sram_sp_colenda, ports: [BL1, VPWR, VGND, BL0]}
+  colend_cent: {name: sky130_fd_bd_sram__sram_sp_colend_cent, dir: sram_sp_colend_cent}
+  colenda_cent: {name: sky130_fd_bd_sram__sram_sp_colenda_cent, dir: sram_sp_colenda_cent}
+  colend_p_cent: {name: sky130_fd_bd_sram__sram_sp_colend_p_cent, dir: sram_sp_colend_p_cent}
+  colenda_p_cent: {name: sky130_fd_bd_sram__sram_sp_colenda_p_cent, dir: sram_sp_colenda_p_cent}
+  corner: {name: sky130_fd_bd_sram__sram_sp_corner, dir: sram_sp_corner}
+  cornera: {name: sky130_fd_bd_sram__sram_sp_cornera, dir: sram_sp_cornera}
+  rowend: {name: sky130_fd_bd_sram__sram_sp_rowend, dir: sram_sp_rowend}
+  rowenda: {name: sky130_fd_bd_sram__sram_sp_rowenda, dir: sram_sp_rowenda}
+  wlstrap: {name: sky130_fd_bd_sram__sram_sp_wlstrap, dir: sram_sp_wlstrap}
+  wlstrapa: {name: sky130_fd_bd_sram__sram_sp_wlstrapa, dir: sram_sp_wlstrapa}
+  wlstrap_p: {name: sky130_fd_bd_sram__sram_sp_wlstrap_p, dir: sram_sp_wlstrap_p}
+
+# The array as a grid. `sizes` lists the names in the order of the tile table, with widths or heights in um.
+# An axis is `first`, then `repeat` with `between` in the gaps, then `last`. `bits` marks the ones holding bits.
+# Every pair of columns shares a substrate strap, and neighbouring pairs share a well strap, so each well strip is
+# tied to its supply in every row and each wordline is strapped in metal at every column.
+columns:
+  sizes: {left: 1.3, even: 1.2, p_tap: 1.3, odd: 1.2, n_tap: 1.3, right: 1.3}
+  first: [left]
+  repeat: [even, p_tap, odd]
+  between: [n_tap]
+  last: [right]
+  bits: [even, odd]
+rows:
+  sizes: {bottom: 2.055, lower: 1.58, upper: 1.58, top: 2.055}
+  first: [bottom]
+  repeat: [lower, upper]
+  between: []
+  last: [top]
+  bits: [lower, upper]
+# Cell and orientation for each row and column. MX flips top to bottom, MY left to right, R180 both.
+# The library has no substrate strap for the lower rows ("wlstrapa_p"), so both kinds of row use wlstrap_p.
+tiles:
+  top: [corner MY, colend R0, colend_p_cent R0, colend MY, colend_cent R0, corner R0]
+  upper: [rowend R180, opt1 R180, wlstrap_p MX, opt1 MX, wlstrap MX, rowend MX]
+  lower: [rowenda MY, opt1a MY, wlstrap_p R0, opt1a R0, wlstrapa R0, rowenda R0]
+  bottom: [cornera R180, colenda MX, colenda_p_cent MX, colenda R180, colenda_cent MX, cornera MX]
+
+# What the schematic holds: the bitcell of each row, in turn, and the cell at the bottom and top of each column.
+bit_cells: [opt1a, opt1]
+column_ends: [colenda, colend]
+
+# Text in the vendor LVS netlists that disagrees with the layout.
+lvs_corrections: {}
 # The PDK's special_pfet_pass wrapper is malformed; the PDK itself names special_pfet_latch as the correct model.
 model_aliases:
   sky130_fd_pr__special_pfet_pass: sky130_fd_pr__special_pfet_latch

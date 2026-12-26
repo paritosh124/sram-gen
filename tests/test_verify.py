@@ -9,7 +9,11 @@ from sramgen.verify.common import run_tool
 from sramgen.verify.lvs import extract, is_match
 
 
-@pytest.fixture(params=[run_drc, run_magic_drc], ids=["klayout", "magic"])
+def run_shuttle_drc(gds, top, tech, workdir):
+    return run_drc(gds, top, tech, workdir, tech.shuttle_deck)
+
+
+@pytest.fixture(params=[run_drc, run_shuttle_drc, run_magic_drc], ids=["klayout", "shuttle", "magic"])
 def drc(request):
     return request.param
 

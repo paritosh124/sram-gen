@@ -16,7 +16,7 @@ def test_builds_and_checks_an_array(tmp_path):
     run = sramgen(tmp_path / "out")
     print(run.stdout, run.stderr)
     assert run.returncode == 0
-    for name in ("array_2x2.gds", "array_2x2.spice", "array_2x2.png", "drc/drc.xml", "lvs/lvs.txt"):
+    for name in ("array_2x2.gds", "array_2x2.spice", "array_2x2.png", "drc_pdk/drc.xml", "drc_shuttle/drc.xml", "lvs/lvs.txt"):
         assert (tmp_path / "out" / name).stat().st_size > 0
 
 

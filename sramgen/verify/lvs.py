@@ -11,7 +11,8 @@ class LvsResult:
     log: Path
 
 
-DIFFERENCE = re.compile(r"property errors|port errors|failed (to match|matching|pin matching)|black ?box", re.I)
+DIFFERENCE = re.compile(r"property errors|port errors|failed (to match|matching|pin matching)", re.I)
+NOT_COMPARED = re.compile(r"^.*black ?box.*$", re.I | re.M)
 
 
 def extract(gds: Path, top: str, tech, workdir: Path, capacitance: bool = False) -> Path:
@@ -31,13 +32,15 @@ ext2spice -o {{{out}}}""", tech, workdir)
     return require_file(out)
 
 
-def is_match(report: str) -> bool:
+def is_match(report: str, device_prefix: str) -> bool:
     """True only for a clean final result and no difference reported for any cell on the way.
 
     Netgen names a wrong device size below the top cell only after its final result, which still says "match".
+    It does not look inside a "black box". That is right for the PDK's device models and wrong for anything else.
     """
     final = report.rsplit("Final result:", 1)[1].strip().splitlines()
-    return final[:1] == ["Circuits match uniquely."] and not DIFFERENCE.search(report)
+    compared = all(device_prefix in line for line in NOT_COMPARED.findall(report))
+    return final[:1] == ["Circuits match uniquely."] and compared and not DIFFERENCE.search(report)
 
 
 def run_lvs(gds: Path, top: str, netlist: Path, tech, workdir: Path) -> LvsResult:
@@ -53,4 +56,4 @@ def run_lvs(gds: Path, top: str, netlist: Path, tech, workdir: Path) -> LvsResul
     text = require_file(log).read_text()
     if "Final result:" not in text:
         raise ToolError(f"netgen gave no result:\n{text[-2000:]}")
-    return LvsResult(is_match(text), log)
+    return LvsResult(is_match(text, tech.device_prefix), log)

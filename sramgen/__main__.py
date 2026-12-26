@@ -37,12 +37,15 @@ def build(t, b, rows: int, cols: int, out: Path) -> int:
     render(gds, out / f"{circuit.name}.png", t, out / "render")
     print(f"wrote {gds}, {spice} and a picture")
 
-    violations = run_drc(gds, layout.name, t, out / "drc").violations
-    print(f"DRC: {len(violations)} violations")
+    violations = []
+    for name, deck in (("PDK", None), ("shuttle", t.shuttle_deck)):
+        found = run_drc(gds, layout.name, t, out / f"drc_{name.lower()}", deck).violations
+        print(f"DRC, {name} deck: {len(found)} violations")
+        violations += found
     lvs = run_lvs(gds, layout.name, spice, t, out / "lvs")
     print(f"LVS: {'match' if lvs.match else 'NO MATCH'} ({lvs.log})")
     bits = [[(row + col) % 2 for col in range(cols)] for row in range(rows)]
-    steps = march(b, t, gds, layout.name, bits, out / "sim", *t.nominal)
+    steps = march(t, gds, layout.name, bits, out / "sim", *t.nominal)
     for what, expected, read in steps:
         print(f"simulation, extracted netlist, {t.nominal}: {what}: {'ok' if read == expected else 'FAILED'}")
     return int(bool(violations) or not lvs.match or any(read != expected for _, expected, read in steps))

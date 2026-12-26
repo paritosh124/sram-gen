@@ -26,10 +26,11 @@ def build(cell, tmp_path, rows=2, cols=2):
 SIZES = pytest.mark.parametrize("rows,cols", [(2, 2), (2, 4), (4, 6)])
 
 
+@pytest.mark.parametrize("deck", [None, TECH.shuttle_deck], ids=["pdk", "shuttle"])
 @SIZES
-def test_array_is_drc_clean(rows, cols, tmp_path):
+def test_array_is_drc_clean(rows, cols, deck, tmp_path):
     gds, _, layout = build(CELL, tmp_path, rows, cols)
-    violations = run_drc(gds, layout.name, TECH, tmp_path).violations
+    violations = run_drc(gds, layout.name, TECH, tmp_path, deck).violations
     print(Counter(v.rule for v in violations), violations[:5])
     assert violations == []
 

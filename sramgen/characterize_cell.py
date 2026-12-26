@@ -1,4 +1,4 @@
-"""Write and read one bitcell through access port 0, with any other access port idle.
+"""Write and read one bitcell.
 
 Netlist: the foundry cell schematic, without layout parasitics.
 """
@@ -36,9 +36,7 @@ def check_cell(b, t, corner: str, temp: int, vdd: float, workdir, wordline: bool
         for op in ("write", "read", "clamped"):
             tag = f"{op}{bit}"
             nets = {"power": "vdd", "ground": "0", "wordline": "wl", "bitline": f"bl_{tag}", "bitline_bar": f"br_{tag}"}
-            idle = {"wordline": "0", "bitline": "vdd", "bitline_bar": "vdd"}
-            connections = [idle[role] if access and role in idle else nets[role] for role, access in map(b.role, b.ports)]
-            lines.append(f"x{tag} {' '.join(connections)} {b.name}")
+            lines.append(f"x{tag} {' '.join(nets[b.roles[port]] for port in b.ports)} {b.name}")
             # a write starts from the opposite value, a read from the value itself
             stored = 1 - bit if op == "write" else bit
             initial += [f"v(x{tag}.{true})={vdd * stored}", f"v(x{tag}.{complement})={vdd * (1 - stored)}"]

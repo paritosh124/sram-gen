@@ -1,76 +1,133 @@
-"""Describe a foundry bitcell from data."""
+"""Describe a foundry bitcell and the cells around it from data."""
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 
-from .data import load
+from .data import check, load
+
+ROLES = ("bitline", "bitline_bar", "wordline", "power", "ground")
+ORIENTATIONS = ("R0", "R180", "MX", "MY")
 
 
 @dataclass(frozen=True)
-class EndCell:
+class Cell:
     name: str
-    ports: list
+    ports: list  # empty for a cell without devices
     gds: Path
-    lvs_spice: Path
+    lvs_spice: Path  # None for a cell without devices
+
+
+@dataclass(frozen=True)
+class Axis:
+    """One direction of the array grid: edges around a repeated unit."""
+    sizes: dict  # name -> width or height, in the order of the tile table
+    first: list
+    repeat: list
+    between: list  # goes between two repeats
+    last: list
+    bits: list  # the names in `repeat` that hold bits
+
+    def sequence(self, label: str, bits: int) -> list:
+        """(name, position, bit number or None) of everything along the axis."""
+        if type(bits) is not int or bits < 1 or bits % len(self.bits):
+            raise ValueError(f"{label} must be a positive multiple of {len(self.bits)}, got {bits!r}")
+        names = [*self.first]
+        for i in range(bits // len(self.bits)):
+            names += [*(self.between if i else []), *self.repeat]
+        names += self.last
+        out, position, bit = [], 0, 0
+        for name in names:
+            is_bit = name in self.bits
+            out.append((name, position, bit if is_bit else None))
+            position = round(position + self.sizes[name], 6)
+            bit += is_bit
+        return out
+
+    def length(self, label: str, bits: int) -> float:
+        name, position, _ = self.sequence(label, bits)[-1]
+        return round(position + self.sizes[name], 6)
 
 
 @dataclass(frozen=True)
 class Bitcell:
     name: str
     ports: list
-    roles: dict  # role -> ports, by access port
+    roles: dict  # port -> role, for all cells
     storage: list  # internal nodes, true then complement
-    pitch_x: float
-    pitch_y: float
-    gds: Path
     spice: Path
-    lvs_spice: Path
-    mirror_x: bool
-    mirror_y: bool
-    rows_multiple_of: int
-    lvs_corrections: dict  # text in the vendor LVS netlist that disagrees with the layout
-    end_rows: list  # EndCell rows closing the array, from the array outward
+    cells: dict  # key -> Cell
+    columns: Axis
+    rows: Axis
+    tiles: dict  # row name -> [(cell key, orientation)] in the order of columns.sizes
+    bit_cells: list  # cell key of row 0, 1, ... then repeated
+    column_ends: list  # cell keys at the bottom and top of each column
+    lvs_corrections: dict  # text in the vendor LVS netlists that disagrees with the layout
     model_aliases: dict  # model name in the vendor netlists -> name the tools accept
 
-    def role(self, port: str) -> tuple:
-        """(role, access port) of a port."""
-        for role, ports in self.roles.items():
-            if port in ports:
-                return role, ports.index(port)
-        raise ValueError(f"{self.name}: port {port} has no role")
-
     def sim_netlist(self, workdir: Path) -> Path:
-        return self._aliased(self.spice, workdir)
+        return _write(workdir, self.spice, self._aliased(self.spice))
 
-    def lvs_netlist(self, workdir: Path, cell=None) -> Path:
-        out = self._aliased((cell or self).lvs_spice, workdir)
+    def lvs_netlist(self, workdir: Path, cell: Cell) -> Path:
         # the extractor writes plain micrometres
-        text = re.sub(r"\b([wl]=[\d.]+)u\b", r"\1", out.read_text(), flags=re.I)
+        plain = {c.name: re.sub(r"\b([wl]=[\d.]+)u\b", r"\1", self._aliased(c.lvs_spice), flags=re.I)
+                 for c in self.cells.values() if c.lvs_spice}
+        text = plain[cell.name]
         for old, new in self.lvs_corrections.items():
-            if cell is None and old not in text:
+            if not any(old in t for t in plain.values()):
                 raise ValueError(f"{self.name}: correction matches nothing: {old}")
             text = text.replace(old, new)
-        out.write_text(text)
-        return out
+        return _write(workdir, cell.lvs_spice, text)
 
-    def _aliased(self, source: Path, workdir: Path) -> Path:
+    def _aliased(self, source: Path) -> str:
         text = source.read_text()
         for old, new in self.model_aliases.items():
             text = text.replace(old, new)
-        out = Path(workdir).resolve() / source.name
-        out.write_text(text)
-        return out
+        return text
+
+
+def _write(workdir: Path, source: Path, text: str) -> Path:
+    out = Path(workdir).resolve() / source.name
+    out.write_text(text)
+    return out
 
 
 def load_bitcell(path: Path) -> Bitcell:
     path = Path(path).resolve()
     data = load(path, Bitcell, extra=("root",))
     root = path.parent.parent / data.pop("root")
-    for key in ("gds", "spice", "lvs_spice"):
-        data[key] = root / data[key]
-    data["end_rows"] = [EndCell(e["name"], e["ports"], root / e["gds"], root / e["lvs_spice"])
-                        for e in data["end_rows"]]
+    data["spice"] = root / data["spice"]
+    data["cells"] = {key: _cell(root, value) for key, value in data["cells"].items()}
+    for axis in ("columns", "rows"):
+        data[axis] = Axis(**check(f"{path}: {axis}", data[axis], {f.name: f.type for f in fields(Axis)}))
+    data["tiles"] = {row: [tuple(tile.split()) for tile in tiles] for row, tiles in data["tiles"].items()}
     cell = Bitcell(**data)
-    for port in {*cell.ports, *(p for end in cell.end_rows for p in end.ports)}:
-        cell.role(port)
+    _check(path, cell)
     return cell
+
+
+def _cell(root: Path, value: dict) -> Cell:
+    stem = root / value["dir"] / value["name"]
+    ports = value.get("ports", [])
+    return Cell(value["name"], ports, stem.with_name(stem.name + ".gds"),
+                stem.with_name(stem.name + ".lvs.spice") if ports else None)
+
+
+def _check(path: Path, b: Bitcell) -> None:
+    def require(ok, message):
+        if not ok:
+            raise ValueError(f"{path}: {message}")
+
+    for port in {*b.ports, *(p for c in b.cells.values() for p in c.ports)}:
+        require(b.roles.get(port) in ROLES, f"port {port} has no role")
+    for label, axis in (("columns", b.columns), ("rows", b.rows)):
+        used = {*axis.first, *axis.repeat, *axis.between, *axis.last}
+        require(used <= axis.sizes.keys(), f"{label}: no size for {sorted(used - axis.sizes.keys())}")
+        require(axis.bits and set(axis.bits) <= set(axis.repeat), f"{label}: bits must be in repeat")
+    require(b.tiles.keys() == b.rows.sizes.keys(), f"tiles has rows {list(b.tiles)}, expected {list(b.rows.sizes)}")
+    for row, tiles in b.tiles.items():
+        require(len(tiles) == len(b.columns.sizes), f"tiles: {row} needs {len(b.columns.sizes)} entries")
+        for tile in tiles:
+            require(len(tile) == 2 and tile[0] in b.cells and tile[1] in ORIENTATIONS,
+                    f"tiles: {row}: bad entry {' '.join(tile)}")
+    for key in (*b.bit_cells, *b.column_ends):
+        require(key in b.cells and b.cells[key].ports, f"{key} is not a cell with ports")

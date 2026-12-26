@@ -8,11 +8,17 @@ import yaml
 def load(path: Path, cls, extra: tuple = ()) -> dict:
     """The file's keys, checked against the fields of `cls` and the names in `extra`."""
     data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
-    expected = {f.name: f.type for f in fields(cls)} | dict.fromkeys(extra)
+    return check(str(path), data, {f.name: f.type for f in fields(cls)} | dict.fromkeys(extra))
+
+
+def check(where: str, data: dict, expected: dict) -> dict:
+    """`data` if it has exactly the expected keys, with the expected type where that is a plain one."""
+    if not isinstance(data, dict):
+        raise ValueError(f"{where} must be a dict, got {data!r}")
     for problem, names in (("missing", expected.keys() - data.keys()), ("unknown", data.keys() - expected.keys())):
         if names:
-            raise ValueError(f"{path}: {problem} keys: {', '.join(sorted(names))}")
+            raise ValueError(f"{where}: {problem} keys: {', '.join(sorted(names))}")
     for key, value in data.items():
         if expected[key] in (str, list, dict, int, bool) and type(value) is not expected[key]:
-            raise ValueError(f"{path}: {key} must be a {expected[key].__name__}, got {value!r}")
+            raise ValueError(f"{where}: {key} must be a {expected[key].__name__}, got {value!r}")
     return data

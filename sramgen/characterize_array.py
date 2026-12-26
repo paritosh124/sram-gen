@@ -1,4 +1,4 @@
-"""Operate an extracted array through access port 0.
+"""Operate an extracted array.
 
 Netlist: extracted from the layout with parasitic capacitance, without wire resistance.
 """
@@ -28,35 +28,48 @@ def _ports(netlist, top: str) -> list:
     raise ToolError(f"{netlist}: no subcircuit {top}")
 
 
-def operate(b, t, gds, top: str, rows: int, cols: int, operations: list, workdir, corner, temp, vdd) -> list:
+def _expect(ports: list, names: set) -> None:
+    if set(ports) != names:
+        raise ToolError(f"array ports differ from the expected ones: {sorted(set(ports) ^ names)}")
+
+
+def _header(t, netlist, corner, temp, vdd) -> list:
+    return ["array", f'.lib "{t.pdk_path(t.model_lib)}" {corner}', f'.include "{netlist}"', f".temp {temp}",
+            f"vdd vdd 0 {vdd}", "vgnd gnd 0 0"]
+
+
+def bitline_load(t, gds, top: str, workdir, corner, temp, vdd) -> float:
+    """Capacitance in farads of bitline 0 at the supply voltage, with every wordline low."""
+    netlist = extract(gds, top, t, workdir, capacitance=True)
+    ports = _ports(netlist, top)
+    lines = _header(t, netlist, corner, temp, vdd)
+    lines += [f"v{port} {port} 0 {vdd if port.startswith('b') else 0}" for port in ports
+              if port not in ("vdd", "gnd", "bl_0")]
+    # a ramp of 0.1 V in 10 ns: current divided by slope is the capacitance
+    lines += [f"vbl_0 bl_0 0 pwl(0 {vdd} 5n {vdd} 15n {vdd - 0.1})", f"xarray {' '.join(ports)} {top}", ".tran 20p 15n",
+              ".meas tran rest find i(vbl_0) at=4n", ".meas tran ramp find i(vbl_0) at=10n", ".end"]
+    m = run_sim("\n".join(lines) + "\n", workdir)
+    return abs(m["ramp"] - m["rest"]) / (0.1 / 10e-9)
+
+
+def operate(t, gds, top: str, rows: int, cols: int, operations: list, workdir, corner, temp, vdd) -> list:
     """Run ("write", row, {col: bit}) and ("read", row) in order. Returns the bits of each read, None if unclear.
 
     Columns left out of a write are precharged and then float, like unselected columns behind a column mux.
     """
     netlist = extract(gds, top, t, workdir, capacitance=True)
+    ports = _ports(netlist, top)
+    _expect(ports, {"vdd", "gnd", *(f"wl_{row}" for row in range(rows)),
+                    *(f"{side}_{col}" for side in ("bl", "br") for col in range(cols))})
     starts = [i * SLOT + 1 for i in range(len(operations))]
-    lines = [
-        "array operations",
-        f'.lib "{t.pdk_path(t.model_lib)}" {corner}',
-        f'.include "{netlist}"',
-        f".temp {temp}",
-        f"vdd vdd 0 {vdd}",
-        ".model sw sw(vt=0.5 vh=0.1 ron=200 roff=1g)",
-    ]
-    nets = {"gnd": "0", "vdd": "vdd"}
-    for access in range(len(b.roles["wordline"])):
-        nets.update({f"dwl{access}_{side}": "0" for side in (0, 1)})
-        if access:
-            nets.update({f"wl{access}_{row}": "0" for row in range(rows)})
-            nets.update({f"{side}{access}_{col}": "vdd" for side in ("bl", "br") for col in range(cols)})
-    driven = {f"wl0_{row}" for row in range(rows)} | {f"{side}0_{col}" for side in ("bl", "br") for col in range(cols)}
+    lines = _header(t, netlist, corner, temp, vdd) + [".model sw sw(vt=0.5 vh=0.1 ron=200 roff=1g)"]
     for row in range(rows):
         pulses = [(s + 3, s + 6) for s, op in zip(starts, operations) if op[1] == row]
-        lines.append(f"vwl{row} wl0_{row} 0 {_pwl(pulses, vdd)}")
+        lines.append(f"vwl{row} wl_{row} 0 {_pwl(pulses, vdd)}")
     measures = []
     for col in range(cols):
         for side in ("bl", "br"):
-            node = f"{side}0_{col}"
+            node = f"{side}_{col}"
             high, low = [], []
             for i, (s, op) in enumerate(zip(starts, operations)):
                 high.append((s, s + 2))
@@ -71,11 +84,7 @@ def operate(b, t, gds, top: str, rows: int, cols: int, operations: list, workdir
                 f"vl{node} l{node} 0 {_pwl(low)}",
                 f"sl{node} {node} 0 l{node} 0 sw",
             ]
-    ports = _ports(netlist, top)
-    unknown = [p for p in ports if p not in nets and p not in driven]
-    if unknown:
-        raise ToolError(f"unexpected array ports: {unknown}")
-    lines.append(f"xarray {' '.join(nets.get(p, p) for p in ports)} {top}")
+    lines.append(f"xarray {' '.join(ports)} {top}")
     lines += [f".tran 20p {len(operations) * SLOT:g}n", *measures, ".end"]
     measured = run_sim("\n".join(lines) + "\n", workdir)
 
@@ -86,7 +95,7 @@ def operate(b, t, gds, top: str, rows: int, cols: int, operations: list, workdir
     return [[read(i, col) for col in range(cols)] for i, op in enumerate(operations) if op[0] == "read"]
 
 
-def march(b, t, gds, top: str, bits: list, workdir, corner, temp, vdd) -> list:
+def march(t, gds, top: str, bits: list, workdir, corner, temp, vdd) -> list:
     """Return (what, expected, read) for each step of a test that starts from an unknown state.
 
     Writing the complement first means the second write has to overturn a stored value. Reading twice shows a
@@ -101,5 +110,5 @@ def march(b, t, gds, top: str, bits: list, workdir, corner, temp, vdd) -> list:
     steps = [("complement", inverse), ("overwrite", bits), ("second read", bits), ("one column", changed)]
     operations = [*write(inverse), *read_all, *write(bits), *read_all, *read_all,
                   ("write", 0, {0: changed[0][0]}), *read_all]
-    reads = operate(b, t, gds, top, rows, cols, operations, workdir, corner, temp, vdd)
+    reads = operate(t, gds, top, rows, cols, operations, workdir, corner, temp, vdd)
     return [(what, expected, reads[i * rows:(i + 1) * rows]) for i, (what, expected) in enumerate(steps)]

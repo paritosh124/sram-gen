@@ -50,8 +50,8 @@ close $fp""", tech, workdir)
     return DrcReport(violations)
 
 
-def run_drc(gds: Path, top: str, tech, workdir: Path) -> DrcReport:
-    """The foundry rule deck in KLayout."""
+def run_drc(gds: Path, top: str, tech, workdir: Path, deck: Path = None) -> DrcReport:
+    """A KLayout rule deck, by default the one in the PDK."""
     workdir = make_dir(workdir)
     gds = require_file(gds)
     if top not in {cell.name for cell in gdstk.read_gds(gds).cells}:
@@ -60,7 +60,7 @@ def run_drc(gds: Path, top: str, tech, workdir: Path) -> DrcReport:
     report.unlink(missing_ok=True)
     options = {"input": gds, "top_cell": top, "report": report}
     options.update({key: str(value).lower() for key, value in tech.klayout_options.items()})
-    args = ["klayout", "-b", "-r", str(tech.pdk_path(tech.klayout_deck))]
+    args = ["klayout", "-b", "-r", str(require_file(deck or tech.pdk_path(tech.klayout_deck)))]
     for key, value in options.items():
         args += ["-rd", f"{key}={value}"]
     run_tool(args, workdir)
