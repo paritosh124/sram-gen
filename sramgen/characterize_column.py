@@ -9,64 +9,79 @@ from .verify.common import make_dir
 from .verify.lvs import extract, subcircuit_ports
 from .verify.sim import run_control
 
-SLOT = 16  # ns for one operation: precharge until 5, then access
-OPEN, CLOSE = 5, 9
+SLOT = 10  # ns for one operation: precharge until 4, then access
+OPEN, CLOSE = 4, 8
 OUT_LOAD_FF = 10
 
 
-def operate_columns(b, t, gds, top: str, operations: list, initial: list, sense_ns: float, workdir, corner, temp, vdd):
-    """Run ("write", column, bit) and ("read", column) in order on one group and a row of four cells holding `initial`.
-
-    Netlist: column circuits extracted with capacitance, cells from their schematic, and the full load of a bitline
-    added to each. The sense amplifier fires `sense_ns` after the wordline rises. Returns for each write the lower
-    bitline at its end in volts, for each read (bit, bitline difference in volts when the amplifier fires).
-    """
-    workdir = make_dir(workdir)
-    netlist = extract(gds, top, t, workdir, capacitance=True)
-    ports = subcircuit_ports(netlist, top)
-    lines = ["columns", f'.lib "{t.pdk_path(t.model_lib)}" {corner}', f'.include "{netlist}"',
-             f'.include "{b.sim_netlist(workdir)}"', f".temp {temp}", f"vdd vdd 0 {vdd}"]
+def _columns(operations: list, groups: int, sense_ns: float, vdd: float) -> tuple:
+    """Sources for the column circuits and measurements of ("write", column, bits) and ("read", column, None) in turn."""
     starts = [i * SLOT for i in range(len(operations))]
+    lines, measures = [], []
 
     def drive(net, pulses, inverted=False):
         lines.append(f"v{net} {net}_on 0 {_pwl(sorted(pulses), vdd)}")
         lines.append(f"e{net} {net} 0 vdd {net}_on 1" if inverted else f"e{net} {net} 0 {net}_on 0 1")
 
-    drive("wl", [(s + OPEN, s + CLOSE) for s in starts])
     for net in ("pre_b", "pre_d_b"):
         drive(net, [(s + 0.5, s + OPEN - 0.5) for s in starts], inverted=True)
     drive("we_b", [(s + OPEN, s + CLOSE) for s, op in zip(starts, operations) if op[0] == "write"], inverted=True)
-    drive("din_0", [(s + 1, s + SLOT - 1) for s, op in zip(starts, operations) if op[0] == "write" and op[2]])
     drive("se", [(s + OPEN + sense_ns, s + CLOSE + 1) for s, op in zip(starts, operations) if op[0] == "read"])
-    start_values = []
     for c in range(4):
         used = [(s + OPEN - 0.2, s + CLOSE) for s, op in zip(starts, operations) if op[1] == c]
         drive(f"sel_{c}", used)
         drive(f"sel_{c}_b", used, inverted=True)
+    for g in range(groups):
+        drive(f"din_{g}", [(s + 1, s + SLOT - 1) for s, op in zip(starts, operations) if op[0] == "write" and op[2][g]])
+        lines.append(f"cout{g} out_{g} 0 {OUT_LOAD_FF}f")
+    for c in range(4 * groups):
+        lines += [f"c{side}{c} {side}_{c} 0 LOAD" for side in ("bl", "br")]
+    for i, (s, op) in enumerate(zip(starts, operations)):
+        at = s + (CLOSE - 0.05 if op[0] == "write" else OPEN + sense_ns)
+        for g in range(groups):
+            measures += [f".meas tran {side}_{i}_{g} find v({side}_{4 * g + op[1]}) at={at:g}n" for side in ("bl", "br")]
+            if op[0] == "read":
+                measures.append(f".meas tran out_{i}_{g} find v(out_{g}) at={at + 1:g}n")
+    return lines, [f".tran 20p {len(operations) * SLOT}n", *measures]
+
+
+def _results(operations: list, groups: int, m: dict, vdd: float) -> list:
+    """For each write the lower bitline at its end in volts, the worst of all groups; for each read a list with
+    (bit or None, bitline difference in volts when the amplifier fires) of every group."""
+    out = []
+    for i, op in enumerate(operations):
+        if op[0] == "write":
+            out.append(max(min(m[f"bl_{i}_{g}"], m[f"br_{i}_{g}"]) for g in range(groups)))
+        else:
+            levels = [m[f"out_{i}_{g}"] / vdd for g in range(groups)]
+            out.append([(1 if v > 0.9 else 0 if v < 0.1 else None, m[f"bl_{i}_{g}"] - m[f"br_{i}_{g}"])
+                        for g, v in enumerate(levels)])
+    return out
+
+
+def operate_columns(b, t, gds, top: str, operations: list, initial: list, sense_ns: float, workdir, corner, temp, vdd):
+    """Run operations on one group and a row of four cells that hold `initial`. See `_columns` and `_results`.
+
+    Netlist: column circuits extracted with capacitance, cells from their schematic, and the full load of a bitline
+    added to each. The sense amplifier fires `sense_ns` after the wordline rises.
+    """
+    workdir = make_dir(workdir)
+    netlist = extract(gds, top, t, workdir, capacitance=True)
+    ports = subcircuit_ports(netlist, top)
+    drives, measures = _columns(operations, 1, sense_ns, vdd)
+    lines = ["columns", f'.lib "{t.pdk_path(t.model_lib)}" {corner}', f'.include "{netlist}"',
+             f'.include "{b.sim_netlist(workdir)}"', f".temp {temp}", f"vdd vdd 0 {vdd}",
+             f"vwl wl 0 {_pwl([(i * SLOT + OPEN, i * SLOT + CLOSE) for i in range(len(operations))], vdd)}",
+             *(line.replace("LOAD", f"{b.bitline_load_ff}f") for line in drives)]
+    start_values = []
+    for c in range(4):
         nets = {"power": "vdd", "well_power": "vdd", "ground": "0", "well_ground": "0", "wordline": "wl",
                 "bitline": f"bl_{c}", "bitline_bar": f"br_{c}"}
         lines.append(f"xcell{c} {' '.join(nets[b.roles[port]] for port in b.ports)} {b.name}")
-        lines += [f"c{side}{c} {side}_{c} 0 {b.bitline_load_ff}f" for side in ("bl", "br")]
         for node, value in zip(b.storage, (initial[c], 1 - initial[c])):
             start_values.append(f"v(xcell{c}.{node})={vdd * value}")
-    lines += [f"cout out_0 0 {OUT_LOAD_FF}f", f"xcolumns {' '.join(ports)} {top}", ".ic " + " ".join(start_values)]
-    measures = []
-    for i, (s, op) in enumerate(zip(starts, operations)):
-        at = s + (CLOSE - 0.05 if op[0] == "write" else OPEN + sense_ns)
-        measures += [f".meas tran {side}_{i} find v({side}_{op[1]}) at={at:g}n" for side in ("bl", "br")]
-        if op[0] == "read":
-            measures.append(f".meas tran out_{i} find v(out_0) at={at + 1:g}n")
-    lines += [f".tran 20p {len(operations) * SLOT}n", *measures, ".end"]
-    m = run_sim("\n".join(lines) + "\n", workdir)
-
-    results = []
-    for i, op in enumerate(operations):
-        if op[0] == "write":
-            results.append(min(m[f"bl_{i}"], m[f"br_{i}"]))
-        else:
-            level = m[f"out_{i}"] / vdd
-            results.append((1 if level > 0.9 else 0 if level < 0.1 else None, m[f"bl_{i}"] - m[f"br_{i}"]))
-    return results
+    lines += [f"xcolumns {' '.join(ports)} {top}", ".ic " + " ".join(start_values), *measures, ".end"]
+    return _results(operations, 1, run_sim("\n".join(lines) + "\n", workdir), vdd)
 
 
 def sense_offsets(t, circuit, corner, temp, vdd, samples: int, workdir, jobs: int = 4, limit=0.06, step=0.005):

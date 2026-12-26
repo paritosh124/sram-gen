@@ -64,6 +64,8 @@ rules:
   local_via_size: 0.17            # ct.1
   rail_width: 0.48                # chosen, not a rule
   strap_width: 0.3                # chosen, not a rule
+  array_overlap: 0.1              # chosen, not a rule: how far a wire reaches into the array
+  array_gap: 1.6                  # chosen, not a rule: from the array to the circuits beside it, room for vias
   wire1_width: 0.14               # m1.1
   wire1_space: 0.14               # m1.2
   wire1_area: 0.083               # m1.6
@@ -91,3 +93,7 @@ sizes:
   write_nor_p: [1.8, 1]
   write_inv_n: [0.65, 1]
   write_inv_p: [1.0, 1]
+  row_nand_n: [1.5, 1]
+  row_nand_p: [1.0, 1]
+  row_drive_n: [2.5, 1]
+  row_drive_p: [5.0, 1]

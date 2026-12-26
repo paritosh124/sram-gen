@@ -106,7 +106,8 @@ def draw(name: str, top: list, bottom: list, t, supplies: tuple = ("vdd", "gnd")
          span: tuple = None, through: tuple = ()) -> CellLayout:
     """`top` and `bottom` list the PFETs and NFETs from left to right. `ports` maps nets to a Port, or to None for a net
     that only gets a label. `span` is the left and right edge of the cell, for cells that abut; the first contact column
-    is at 0. The wires of the nets in `through` run from edge to edge, to join those of the neighbours."""
+    is at 0. The wires of the nets in `through` run from edge to edge, to join those of the neighbours,
+    also where no transistor of this cell is on them."""
     r, ports = t.rules, dict.fromkeys(through) | (ports or {})
     cell = gdstk.Cell(name)
 
@@ -148,7 +149,7 @@ def draw(name: str, top: list, bottom: list, t, supplies: tuple = ("vdd", "gnd")
                     raise ValueError(f"{name}: {net} is used in the {side} row other than as a source")
                 continue
             meets[side][column] = net
-    columns = {}
+    columns = {net: set() for net in through}  # they come first, so that cells side by side have them on the same tracks
     for side in meets.values():
         for column, net in side.items():
             columns.setdefault(net, set()).add(column)
@@ -162,10 +163,8 @@ def draw(name: str, top: list, bottom: list, t, supplies: tuple = ("vdd", "gnd")
     spans, single = {}, set()
     for net, used in columns.items():
         x = [column * pitch for column in used] + ([ports[net].x] if ports.get(net) else [])
-        low, high = min(x) - reach, max(x) + reach
-        if net in through:
-            low, high = x0, x1
-        elif span and (low < x0 + r["wire1_space"] / 2 - 1e-9 or high > x1 - r["wire1_space"] / 2 + 1e-9):
+        low, high = (x0, x1) if net in through else (min(x) - reach, max(x) + reach)
+        if net not in through and span and (low < x0 + r["wire1_space"] / 2 - 1e-9 or high > x1 - r["wire1_space"] / 2 + 1e-9):
             raise ValueError(f"{name}: the wire of {net} reaches into the next cell")
         missing = r["wire1_area"] / wire - (high - low)
         if missing > 0:
@@ -254,7 +253,7 @@ def draw(name: str, top: list, bottom: list, t, supplies: tuple = ("vdd", "gnd")
         pins[supply[side]] = (0, here)
         middle = here + sign * (tap + (away - tap) / 2)
         own, other = ("n_implant", "p_implant") if side == "bottom" else ("p_implant", "n_implant")
-        beyond = here - sign * (tap + r["implant_diffusion"])
+        beyond = low if side == "bottom" else high  # to the edge, to join the implant of the next cell
         box(other, x0, min(beyond, middle), x1, max(beyond, middle))
         channel = inner + sign * r["implant_diffusion"]
         box(own, x0, min(channel, middle), x1, max(channel, middle))

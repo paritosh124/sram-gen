@@ -65,13 +65,13 @@ def test_a_smaller_transistor_fails_lvs(tmp_path):
 def test_data_goes_in_and_out(corner, temp, vdd, tmp_path):
     gds, _, layout = build(tmp_path, 1)
     first, second = [0, 1, 1, 0], [1, 0, 1, 0]
-    write = lambda bits: [("write", c, bit) for c, bit in enumerate(bits)]
-    read = [("read", c) for c in range(4)]
+    write = lambda bits: [("write", c, [bit]) for c, bit in enumerate(bits)]
+    read = [("read", c, None) for c in range(4)]
     # `second` changes only two of the bits, so the write of an equal value and the untouched columns are covered too
     results = operate_columns(CELL, TECH, gds, layout.name, [*write(first), *read, *write(second), *read],
                               [1 - bit for bit in first], SENSE_NS, tmp_path / "sim", corner, temp, vdd)
     low = max(results[:4] + results[8:12])
-    reads = results[4:8] + results[12:]
+    reads = [groups[0] for groups in results[4:8] + results[12:]]
     split = min(abs(difference) for _, difference in reads)
     print(f"columns extracted, cells schematic, {corner} {temp}C {vdd}V: read {[bit for bit, _ in reads]}, weakest "
           f"bitline difference after {SENSE_NS} ns {1000 * split:.0f} mV, written low level {1000 * low:.0f} mV")

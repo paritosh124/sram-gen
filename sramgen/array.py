@@ -70,14 +70,25 @@ def bitline_positions(b, cols: int) -> tuple:
     """x of the bitlines of the first `cols` columns, from the left edge of the first one, and the pitch of such groups."""
     order = {name: i for i, name in enumerate(b.columns.sizes)}
     found, edges = {}, {}
+    bottom = b.rows.sequence("rows", len(b.rows.bits))[0][0]  # the wires leave the array through the cells at its edge
     for name, x0, col in b.columns.sequence("cols", 2 * cols):
         if col is None:
             continue
         edges[col] = x0
-        key, orientation = b.tiles[b.rows.bits[0]][order[name]]
+        key, orientation = b.tiles[bottom][order[name]]
         for label, _ in _load(b.cells[key], b.roles, b.pin_layers)[1]:
             if b.roles[label.text] in ("bitline", "bitline_bar"):
                 x = label.origin[0]
-                found.setdefault(net_name(b, label.text, 0, col),
+                found.setdefault(net_name(b, label.text, None, col),
                                  x0 + (b.columns.sizes[name] - x if orientation in ("MY", "R180") else x))
     return {net: round(x - edges[0], 6) for net, x in found.items() if int(net[3:]) < cols}, edges[cols] - edges[0]
+
+
+def wordline_positions(b, rows: int) -> list:
+    """y of the wordlines where they leave the array sideways, from its bottom."""
+    out = []
+    for name, y0, row in b.rows.sequence("rows", rows):
+        if row is not None:
+            flipped = b.tiles[name][0][1] in ("MX", "R180")
+            out.append(round(y0 + (b.rows.sizes[name] - b.wordline_exit if flipped else b.wordline_exit), 6))
+    return out

@@ -55,6 +55,7 @@ class Bitcell:
     roles: dict  # port -> role, for all cells
     storage: list  # internal nodes, true then complement
     bitline_load_ff: float  # load of one bitline at full height, for simulation
+    wordline_exit: float  # where a wordline leaves the row end cell on the second metal, from the bottom of the cell
     spice: Path
     cells: dict  # key -> Cell
     columns: Axis

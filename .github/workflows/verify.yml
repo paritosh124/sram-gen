@@ -19,8 +19,9 @@ jobs:
           - {name: cell others, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_cell_sim.py -k "not (tt or ss or ff)"}
           - {name: array, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_array.py}
           - {name: margins, run: pytest -v -rP -p no:cacheprovider tests/test_margins.py}
-          - {name: rest, run: pytest -n 4 -v -rP -p no:cacheprovider --ignore tests/test_cell_sim.py --ignore tests/test_array.py --ignore tests/test_margins.py --ignore tests/test_column.py}
+          - {name: rest, run: pytest -n 4 -v -rP -p no:cacheprovider --ignore tests/test_cell_sim.py --ignore tests/test_array.py --ignore tests/test_margins.py --ignore tests/test_column.py --ignore tests/test_core.py}
           - {name: columns, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_column.py}
+          - {name: core, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_core.py}
           - {name: build, artifact: array, run: python3 -m sramgen --tech tech/sky130.yaml --bitcell tech/sky130_bitcell.yaml --rows 4 --cols 4 --out build}
           - {name: full size, artifact: array-full-size, run: python3 -m sramgen --tech tech/sky130.yaml --bitcell tech/sky130_bitcell.yaml --rows 64 --cols 128 --no-sim --out build}
     name: ${{ matrix.name }}

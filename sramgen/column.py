@@ -92,7 +92,7 @@ def write(t, data: dict, din: float, span: tuple):
 @dataclass(frozen=True)
 class StackLayout:
     name: str
-    bottom: float  # the top is at 0, where the array begins
+    far: float  # the edge away from the array; the edge at the array is at 0
     pins: dict
 
 

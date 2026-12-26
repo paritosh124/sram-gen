@@ -3,6 +3,7 @@ root: third_party/bitcells/cells
 name: sky130_fd_bd_sram__sram_sp_cell_opt1
 ports: [BL, BR, VGND, VPWR, VPB, VNB, WL]
 bitline_load_ff: 50   # one bitline of 64 rows: about 42 for the cells and column ends (extracted), the rest for column circuits
+wordline_exit: 0.38    # the second metal of the wordline in rowend and rowenda is 0.295 to 0.465 above their bottom
 storage: [Q, Q_bar]   # internal nodes, true then complement
 spice: sram_sp_cell_opt1/sky130_fd_bd_sram__sram_sp_cell_opt1.spice   # for simulation, without parasitic devices
 
