@@ -58,3 +58,20 @@ x1 a 0 0 vpwr vpwr y {INV}
 def test_sim_garbage_raises(tmp_path):
     with pytest.raises(ToolError):
         run_sim("garbage\n", tmp_path)
+
+
+def test_lvs_works_from_a_path_with_spaces(inv_gds, inv_netlist, tech, tmp_path):
+    work = tmp_path / "a dir with spaces"
+    work.mkdir()
+    gds = work / "inv.gds"
+    gds.write_bytes(inv_gds.read_bytes())
+    netlist = work / "inv.spice"
+    netlist.write_text(inv_netlist().read_text())
+    assert run_lvs(gds, INV, netlist, tech, work).match
+
+
+def test_missing_tool_raises(drc_gds, tech, tmp_path, monkeypatch):
+    gds = drc_gds()
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(ToolError, match="klayout"):
+        run_drc(gds, "fixture", tech, tmp_path)
