@@ -20,8 +20,9 @@ def extract(gds: Path, top: str, tech, workdir: Path, capacitance: bool = False)
     workdir = make_dir(workdir)
     out = workdir / "layout.spice"
     out.unlink(missing_ok=True)
+    # "unique" gives unconnected nets with equal labels different names, so an open net cannot hide.
     run_magic(f"""{load_gds_script(require_file(gds), top)}
-extract do unique
+extract do unique notopports
 extract all
 ext2spice lvs
 ext2spice subcircuit top on

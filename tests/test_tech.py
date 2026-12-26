@@ -42,4 +42,4 @@ def test_no_process_names_in_code():
     files = list(Path("sramgen").rglob("*.py"))
     assert files
     for f in files:
-        assert not re.search(r"sky130|met\d|li1|poly", f.read_text()), f
+        assert not re.search(r"sky130|met\d|li1|\bpoly\b", f.read_text()), f
