@@ -54,6 +54,7 @@ rules:
   diffusion_contact_end: 0.06     # licon.5c
   diffusion_space: 0.27           # difftap.3
   tap_contact: 0.06               # licon.5c
+  tap_contact_end: 0.12           # licon.7
   tap_edge: 0.18                  # difftap.10, from the edge of the cell and its well
   implant_diffusion: 0.125        # nsd.5a, psd.5a
   well_diffusion: 0.18            # difftap.8

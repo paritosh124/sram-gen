@@ -68,7 +68,7 @@ def simulate(b, t, corner: str, points: list, kinds: list, samples: int, mismatc
             if kind in kinds:
                 name = f"{kind}{i}"
                 bit = kind == "write"
-                lines.append(f"v{name} {name} {'fall' if bit else 'vdd'} 0")
+                lines.append(f"v{name} {'fall' if bit else 'vdd'} {name} 0")  # its current is what the cell draws
                 cell(name, name, wordline)
                 lines.append(f".ic v(x{name}.{true})={high * bit} v(x{name}.{complement})={high * (not bit)}")
                 stored += [f"v(x{name}.{true})", f"v(x{name}.{complement})"] if bit else [f"i(v{name})"]
@@ -76,7 +76,7 @@ def simulate(b, t, corner: str, points: list, kinds: list, samples: int, mismatc
     for k, (temp, vdd) in enumerate(points):
         commands += [f"option temp={temp}", f"alter vdd={vdd}"]
         if forced:
-            commands += [f"dc vs 0 {vdd} {vdd / 180:.6g}", f"wrdata dc{k}.txt {' '.join(forced)}"]
+            commands += [f"dc vs 0 {vdd} {vdd / 120:.6g}", f"wrdata dc{k}.txt {' '.join(forced)}"]
             files[f"dc{k}.txt"] = vdd * 0.99
         if stored:
             commands += [f"tran 2n {SETTLE + RAMP} uic", f"wrdata tran{k}.txt v(fall) {' '.join(stored)}"]
@@ -122,8 +122,8 @@ def spread(values) -> tuple:
     return mean, sigma
 
 
-def worst_margins(b, t, samples: int, workdir, jobs: int = 4) -> dict:
-    """For each kind, the worst corner point and the spread there."""
+def worst_margins(b, t, samples: dict, workdir, jobs: int = 4) -> dict:
+    """For each kind, the worst corner point and the spread of `samples[kind]` cells there."""
     points = list(product(t.temps, t.voltages))
     with ThreadPoolExecutor(jobs) as pool:
         sweep = dict(zip(t.corners, pool.map(
@@ -136,7 +136,7 @@ def worst_margins(b, t, samples: int, workdir, jobs: int = 4) -> dict:
 
         def sample(kind):
             corner, temp, vdd = worst[kind]
-            return simulate(b, t, corner, [(temp, vdd)], [kind], samples, True, workdir / f"mc_{kind}")[0][kind]
+            return simulate(b, t, corner, [(temp, vdd)], [kind], samples[kind], True, workdir / f"mc_{kind}")[0][kind]
 
         drawn = dict(zip(KINDS, pool.map(sample, KINDS)))
     return {kind: Margin(worst[kind], float(value[worst[kind]][kind]), *spread(drawn[kind])) for kind in KINDS}

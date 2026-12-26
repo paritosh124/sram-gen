@@ -122,7 +122,7 @@ def draw(name: str, top: list, bottom: list, t, supplies: tuple = ("vdd", "gnd")
 
     rows = {side: _place(devices) for side, devices in (("top", top), ("bottom", bottom)) if any(devices)}
     last = max(contacts[-1][0] for contacts, _, _ in rows.values()) * pitch
-    edge = pitch  # the rails, wells and implants reach this far beyond the outer contact columns
+    edge = snap(size / 2 + r["tap_contact_end"] + r["tap_edge"])  # the rails, wells and implants reach this far beyond the outer contact columns
 
     # Which nets meet in the channel, and in which column
     supply = {"top": supplies[0], "bottom": supplies[1]}
