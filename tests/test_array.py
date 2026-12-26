@@ -29,7 +29,9 @@ def test_array_is_drc_clean(tmp_path):
 
 def test_array_matches_schematic(tmp_path):
     gds, spice, layout = build(CELL, tmp_path)
-    assert run_lvs(gds, layout.name, spice, TECH, tmp_path).match
+    result = run_lvs(gds, layout.name, spice, TECH, tmp_path)
+    print(result.log.read_text()[-4000:])
+    assert result.match
 
 
 def test_array_without_mirroring_fails_lvs(tmp_path):

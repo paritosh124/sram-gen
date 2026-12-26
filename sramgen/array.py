@@ -24,9 +24,12 @@ def check_size(rows, cols) -> None:
 
 
 def pin_name(port: str, row: int, col: int) -> str:
-    """Bitlines belong to a column, wordlines to a row, everything else is shared."""
+    """Bitlines and supply stripes belong to a column, wordlines to a row, ground is shared.
+
+    The supply runs vertically in each column; the power grid joins the columns later.
+    """
     name = port.lower()
-    if name.startswith(("bl", "br")):
+    if name.startswith(("bl", "br", "vdd")):
         return f"{name}_{col}"
     if name.startswith("wl"):
         return f"{name}_{row}"

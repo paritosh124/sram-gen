@@ -37,7 +37,7 @@ def write_then_read(b, t, gds, top: str, bits: list, workdir, corner="tt", temp=
         f"vdd vdd 0 {vdd}",
         ".model sw sw(vt=0.5 vh=0.1 ron=200 roff=1g)",
     ]
-    nets = {"vdd": "vdd", "gnd": "0"}
+    nets = {"gnd": "0", **{f"vdd_{col}": "vdd" for col in range(cols)}}
     for row in range(rows):
         pulses = [(start(op, row) + 3, start(op, row) + 6) for op in (0, 1)]
         lines.append(f"vwl{row} wl0_{row} 0 {_pwl(pulses, vdd)}")
