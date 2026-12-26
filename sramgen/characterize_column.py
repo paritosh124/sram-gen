@@ -33,29 +33,32 @@ def _columns(operations: list, groups: int, sense_ns: float, vdd: float) -> tupl
         drive(f"sel_{c}_b", used, inverted=True)
     for g in range(groups):
         drive(f"din_{g}", [(s + 1, s + SLOT - 1) for s, op in zip(starts, operations) if op[0] == "write" and op[2][g]])
-        lines.append(f"cout{g} out_{g} 0 {OUT_LOAD_FF}f")
+        lines.append(f"cout{g} dout_{g} 0 {OUT_LOAD_FF}f")
     for c in range(4 * groups):
         lines += [f"c{side}{c} {side}_{c} 0 LOAD" for side in ("bl", "br")]
     for i, (s, op) in enumerate(zip(starts, operations)):
         at = s + (CLOSE - 0.05 if op[0] == "write" else OPEN + sense_ns)
         for g in range(groups):
             measures += [f".meas tran {side}_{i}_{g} find v({side}_{4 * g + op[1]}) at={at:g}n" for side in ("bl", "br")]
-            if op[0] == "read":
-                measures.append(f".meas tran out_{i}_{g} find v(out_{g}) at={at + 1:g}n")
+            if op[0] == "read":  # the data stays until the amplifier fires for the next read
+                later = [z + OPEN + sense_ns for z, other in zip(starts, operations) if other[0] == "read" and z > s]
+                until = min(later, default=len(operations) * SLOT) - 0.1
+                measures += [f".meas tran {kind}_{i}_{g} {kind} v(dout_{g}) from={at + 1:g}n to={until:g}n"
+                             for kind in ("min", "max")]
     return lines, [f".tran 20p {len(operations) * SLOT}n", *measures]
 
 
 def _results(operations: list, groups: int, m: dict, vdd: float) -> list:
     """For each write the lower bitline at its end in volts, the worst of all groups; for each read a list with
-    (bit or None, bitline difference in volts when the amplifier fires) of every group."""
+    (bit or None, bitline difference in volts when the amplifier fires) of every group. The bit is None unless `dout`
+    keeps one level from 1 ns after the amplifier fires until it fires again."""
     out = []
     for i, op in enumerate(operations):
         if op[0] == "write":
             out.append(max(min(m[f"bl_{i}_{g}"], m[f"br_{i}_{g}"]) for g in range(groups)))
         else:
-            levels = [m[f"out_{i}_{g}"] / vdd for g in range(groups)]
-            out.append([(1 if v > 0.9 else 0 if v < 0.1 else None, m[f"bl_{i}_{g}"] - m[f"br_{i}_{g}"])
-                        for g, v in enumerate(levels)])
+            out.append([(1 if m[f"min_{i}_{g}"] > 0.9 * vdd else 0 if m[f"max_{i}_{g}"] < 0.1 * vdd else None,
+                         m[f"bl_{i}_{g}"] - m[f"br_{i}_{g}"]) for g in range(groups)])
     return out
 
 

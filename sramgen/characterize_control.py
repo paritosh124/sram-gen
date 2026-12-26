@@ -34,7 +34,7 @@ def access_timing(b, t, parts: list, loads: dict, replica_cells: int, period: fl
     """Run ACCESSES with the clock high for `high` of each `period`, in ns.
 
     `parts` holds (gds, name, {port: net}) of control block, decoders and column circuits. Their nets are clk, cs, we,
-    row_a0 to row_a5, col_a0, col_a1, din_0, out_0, and those between them. cs, we, address and data input change
+    row_a0 to row_a5, col_a0, col_a1, din_0, dout_0, and those between them. cs, we, address and data input change
     `flop_ns` after the clock, like the outputs of flip-flops. `loads` maps nets to fF.
 
     Times in ns, measured at half the supply unless said otherwise, each the worst of all accesses:
@@ -42,7 +42,8 @@ def access_timing(b, t, parts: list, loads: dict, replica_cells: int, period: fl
     split: difference of the data lines in volts when the sense enable rises, positive if it is the right way round.
     on_after_off: wordline down to 10 % until the precharge is 10 % on. write: how long wordline and write enable overlap.
     idle: highest voltage on a wordline or enable while nothing is selected. stray: the same for the wordline of the
-    other row in every access. se_in_write: highest sense enable during a write. read: the bits at the output.
+    other row in every access. se_in_write: highest sense enable during a write. read: the bits at the output, each held
+    from just before the clock falls until the next read starts.
     """
     workdir = make_dir(workdir)
     lines = ["access", f'.lib "{t.pdk_path(t.model_lib)}" {corner}', f".temp {temp}", f"vdd vdd 0 {vdd}",
@@ -52,7 +53,7 @@ def access_timing(b, t, parts: list, loads: dict, replica_cells: int, period: fl
         netlist = extract(gds, name, t, workdir / str(i), capacitance=True)
         ports = [nets.get(port, port) for port in subcircuit_ports(netlist, name)]
         lines += [f'.include "{netlist}"', f"x{name} {' '.join(ports)} {name}"]
-        columns = name if "out_0" in ports else columns
+        columns = name if "dout_0" in ports else columns
     column_circuit(t, 1, workdir)
     row_circuit(t, 4, workdir)
     lines += [f'.include "{workdir / part}.spice"' for part in ("precharge", "row_nand", "row_drive")]
@@ -127,12 +128,13 @@ def access_timing(b, t, parts: list, loads: dict, replica_cells: int, period: fl
         results["sense"].append((when("se", half, "rise", at), at * 1e-9))
         one, other = (f"v(x{columns}.{net}_0)" for net in (("dbl", "dbr") if bit else ("dbr", "dbl")))
         results["split"].append((meas(f"find par('{one}-{other}') when v(se)={half:g} rise=1 td={at:g}n"), 0))
-        results["read"].append(meas(f"find v(out_0) at={fall - 0.1:g}n"))
+        until = min((z for z, access in zip(begin, ACCESSES) if access[0] == "read" and z > at), default=end)
+        results["read"].append([meas(f"{kind} v(dout_0) from={fall - 0.1:g}n to={until:g}n") for kind in ("min", "max")])
     lines += [".ic " + " ".join(start), f".tran 20p {end:g}n", ".end"]
     m = run_sim("\n".join(lines) + "\n", workdir, [f"v({net})" for net in (
-        "clk", "pre_b", *(f"wl{r}" for r in rows), "bl_0", "br_0", "rbl", "se", "we_b", "out_0")])
+        "clk", "pre_b", *(f"wl{r}" for r in rows), "bl_0", "br_0", "rbl", "se", "we_b", "dout_0")])
 
-    out = {"read": [1 if m[name] > top else 0 if m[name] < low else None for name in results.pop("read")]}
+    out = {"read": [1 if m[least] > top else 0 if m[most] < low else None for least, most in results.pop("read")]}
     for key, pairs in results.items():
         values = [m[name] - (m[other] if isinstance(other, str) else other) for name, other in pairs]
         if key in ("idle", "stray", "se_in_write"):
