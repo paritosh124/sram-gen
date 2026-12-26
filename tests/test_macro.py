@@ -1,4 +1,6 @@
 """The complete memory: small, with the full number of rows, and with more columns."""
+from collections import Counter, defaultdict
+from math import floor
 from pathlib import Path
 
 import gdstk
@@ -41,18 +43,26 @@ def test_magic_finds_nothing_beyond_the_foundry_arrays(tmp_path):
     gds, _, made = build(tmp_path, 16)
     x, y = next(ref for ref in next(c for c in gdstk.read_gds(gds).cells if c.name == made.name).references
                 if ref.cell.name.startswith("replica_")).origin
-    key = lambda v, dx=0, dy=0: (v.rule, *(round(p + (dx, dy)[i % 2], 2) for i, p in enumerate(v.bbox)))
-    known, strips = set(), []
+    known, strips = defaultdict(list), []  # rule and square micrometre -> boxes, because Magic cuts them up differently
     for name, dx, dy in (("array", 0, 0), ("replica_array", x, y)):
         cell = next(c for c in gdstk.read_gds(tmp_path / f"{name}.gds").cells if c.name.startswith("array_"))
         alone = run_magic_drc(tmp_path / f"{name}.gds", cell.name, TECH, tmp_path / name).violations
-        known |= {key(v, dx, dy) for v in alone}
+        for v in alone:
+            x0, y0, x1, y1 = box = tuple(p + (dx, dy)[i % 2] for i, p in enumerate(v.bbox))
+            for i in range(floor(x0), floor(x1) + 1):
+                for j in range(floor(y0), floor(y1) + 1):
+                    known[v.rule, i, j].append(box)
         strips += [side + dx for side in (cell.bounding_box()[0][0], cell.bounding_box()[1][0])]
     found = run_magic_drc(gds, made.name, TECH, tmp_path / "magic").violations
+
+    def also_alone(v):
+        x, y = (v.bbox[0] + v.bbox[2]) / 2, (v.bbox[1] + v.bbox[3]) / 2
+        return any(x0 - 0.001 < x < x1 + 0.001 and y0 - 0.001 < y < y1 + 0.001 for x0, y0, x1, y1 in known[v.rule, floor(x), floor(y)])
+
     outside = lambda v: v.rule.startswith("Local interconnect width") and any(
         side - 0.05 < v.bbox[0] and v.bbox[2] < side + 0.05 for side in strips)
-    ours = [v for v in found if key(v) not in known and not outside(v)]
-    print("magic", len(found), len(ours), sorted({v.rule for v in ours}), [(v.rule, v.bbox) for v in ours[:12]])
+    ours = [v for v in found if not also_alone(v) and not outside(v)]
+    print("magic", len(found), len(ours), Counter(v.rule for v in ours), [(v.rule, v.bbox) for v in ours[:12]])
     assert not ours
 
 
