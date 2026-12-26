@@ -6,6 +6,14 @@ import yaml
 
 
 @dataclass(frozen=True)
+class EndCell:
+    name: str
+    ports: list
+    gds: Path
+    lvs_spice: Path
+
+
+@dataclass(frozen=True)
 class Bitcell:
     name: str
     ports: list
@@ -16,13 +24,14 @@ class Bitcell:
     lvs_spice: Path
     mirror_x: bool
     mirror_y: bool
+    end_rows: list  # EndCell rows closing the array, from the array outward
     model_aliases: dict  # model name in the vendor netlists -> name the tools accept
 
     def sim_netlist(self, workdir: Path) -> Path:
         return self._aliased(self.spice, workdir)
 
-    def lvs_netlist(self, workdir: Path) -> Path:
-        return self._aliased(self.lvs_spice, workdir)
+    def lvs_netlist(self, workdir: Path, cell=None) -> Path:
+        return self._aliased((cell or self).lvs_spice, workdir)
 
     def _aliased(self, source: Path, workdir: Path) -> Path:
         text = source.read_text()
@@ -39,4 +48,6 @@ def load_bitcell(path: Path) -> Bitcell:
     root = path.parent.parent / data.pop("root")
     for key in ("gds", "spice", "lvs_spice"):
         data[key] = root / data[key]
+    data["end_rows"] = [EndCell(e["name"], e["ports"], root / e["gds"], root / e["lvs_spice"])
+                        for e in data["end_rows"]]
     return Bitcell(**data)

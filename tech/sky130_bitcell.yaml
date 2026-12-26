@@ -9,6 +9,16 @@ spice: openram_dp_cell/sky130_fd_bd_sram__openram_dp_cell.base.spice     # for s
 lvs_spice: openram_dp_cell/sky130_fd_bd_sram__openram_dp_cell.lvs.spice  # for layout versus schematic
 mirror_x: true
 mirror_y: true
+# Rows that close the top and bottom of the array, listed from the array outward.
+end_rows:
+  - name: sky130_fd_bd_sram__openram_dp_cell_dummy
+    ports: [BL0, BR0, BL1, BR1, WL0, WL1, VDD, GND]
+    gds: openram_dp_cell_dummy/sky130_fd_bd_sram__openram_dp_cell_dummy.gds
+    lvs_spice: openram_dp_cell_dummy/sky130_fd_bd_sram__openram_dp_cell_dummy.lvs.spice
+  - name: sky130_fd_bd_sram__openram_dp_cell_cap_col
+    ports: [BL0, BR0, BL1, BR1, VDD]
+    gds: openram_dp_cell_cap_col/sky130_fd_bd_sram__openram_dp_cell_cap_col.gds
+    lvs_spice: openram_dp_cell_cap_col/sky130_fd_bd_sram__openram_dp_cell_cap_col.lvs.spice
 # The PDK's special_pfet_pass wrapper is malformed; the PDK itself names special_pfet_latch as the correct model.
 model_aliases:
   sky130_fd_pr__special_pfet_pass: sky130_fd_pr__special_pfet_latch
