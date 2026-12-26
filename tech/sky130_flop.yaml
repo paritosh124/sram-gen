@@ -1,0 +1,12 @@
+# The flip-flop of the foundry's standard cell library, and what surrounds it in a row. Paths are inside the PDK.
+gds: libs.ref/sky130_fd_sc_hd/gds/sky130_fd_sc_hd.gds
+spice: libs.ref/sky130_fd_sc_hd/spice/sky130_fd_sc_hd.spice
+name: sky130_fd_sc_hd__dfxtp_2
+ports: {CLK: clk, D: d, Q: q, VPWR: vdd, VPB: vdd, VGND: gnd, VNB: gnd}   # the tap cell ties the wells
+width: 7.82
+tap: sky130_fd_sc_hd__tapvpwrvgnd_1
+tap_width: 0.46
+pins: {clk: [0.265, 1.2], d: [1.51, 1.0], q: [7.19, 1.15]}   # on local interconnect, with room for a via above
+rails: {gnd: 0.0, vdd: 2.72}   # middle of the first metal
+rail_width: 0.48
+well: [1.305, 2.91]            # bottom and top of the n-well
