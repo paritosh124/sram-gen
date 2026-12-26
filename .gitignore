@@ -1,0 +1,4 @@
+.superpowers/
+__pycache__/
+build/
+third_party/bitcells/
