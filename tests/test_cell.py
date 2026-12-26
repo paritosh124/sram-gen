@@ -93,3 +93,14 @@ def test_a_wrong_gate_fails_lvs(tmp_path):
 def test_impossible_cells_are_named(top, bottom, ports, message):
     with pytest.raises(ValueError, match=message):
         draw("bad", top, bottom, TECH, ports=ports)
+
+
+def test_vias_too_close_together_are_named():
+    """A net on a gate and on the drain beside it would need two vias in neighbouring columns."""
+    with pytest.raises(ValueError, match="y needs vias in neighbouring columns"):
+        draw("bad", [], [Device("y", "gnd", "y", 1)], TECH)
+
+
+def test_a_cell_without_transistors_is_named():
+    with pytest.raises(ValueError, match="empty: no transistors"):
+        draw("empty", [], [], TECH)

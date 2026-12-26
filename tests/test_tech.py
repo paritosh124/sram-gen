@@ -52,3 +52,17 @@ def test_no_process_names_in_code():
     assert files
     for f in files:
         assert not re.search(r"sky130|met\d|li1|\bpoly\b", f.read_text()), f
+
+
+@pytest.mark.parametrize("entry", ["[1.0]", "[1.0, 0]", "[1.003, 1]", "[1.0, 1, 0.151]", "1.0", "[1.0, 1, 0.2, 3]"])
+def test_a_faulty_size_is_named(entry, tmp_path):
+    p = tmp_path / "bad.yaml"
+    p.write_text(re.sub(r"precharge: \[.*?\]", f"precharge: {entry}", Path("tech/sky130.yaml").read_text()))
+    with pytest.raises(ValueError, match="sizes: precharge"):
+        load_tech(p)
+
+
+def test_a_missing_size_is_named():
+    from sramgen.column import size
+    with pytest.raises(ValueError, match="no size for mux_x"):
+        size(load_tech(Path("tech/sky130.yaml")), "mux_x")
