@@ -37,7 +37,7 @@ def write_then_read(b, t, gds, top: str, bits: list, workdir, corner="tt", temp=
         f"vdd vdd 0 {vdd}",
         ".model sw sw(vt=0.5 vh=0.1 ron=200 roff=1g)",
     ]
-    nets = {"gnd": "0", **{f"vdd_{col}": "vdd" for col in range(cols)}}
+    nets = {"gnd": "0", "vdd": "vdd"}
     nets.update({f"dwl{port}_{side}": "0" for port in (0, 1) for side in (0, 1)})  # dummy rows stay off
     for row in range(rows):
         pulses = [(start(op, row) + 3, start(op, row) + 6) for op in (0, 1)]
