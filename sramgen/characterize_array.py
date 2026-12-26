@@ -9,6 +9,7 @@ SLOT = 10.0  # ns per operation: precharge 0-2, write drivers 2.3-7, wordline 3-
 SENSE = 4.1  # ns into the slot, 1 ns after the wordline is up
 BITLINE_CAP_F = 50e-15  # estimate, on top of the extracted capacitance
 MIN_SPLIT_V = 0.1
+SUPPLIES = {"vdd", "gnd", "vpb", "vnb"}
 
 
 def _pwl(windows, high=1) -> str:
@@ -35,7 +36,8 @@ def _expect(ports: list, names: set) -> None:
 
 def _header(t, netlist, corner, temp, vdd) -> list:
     return ["array", f'.lib "{t.pdk_path(t.model_lib)}" {corner}', f'.include "{netlist}"', f".temp {temp}",
-            f"vdd vdd 0 {vdd}", "vgnd gnd 0 0"]
+            f"vdd vdd 0 {vdd}", "vgnd gnd 0 0",
+            f"vvpb vpb 0 {vdd}", "vvnb vnb 0 0"]  # the wells at their supplies
 
 
 def bitline_load(t, gds, top: str, workdir, corner, temp, vdd) -> float:
@@ -44,7 +46,7 @@ def bitline_load(t, gds, top: str, workdir, corner, temp, vdd) -> float:
     ports = _ports(netlist, top)
     lines = _header(t, netlist, corner, temp, vdd)
     lines += [f"v{port} {port} 0 {vdd if port.startswith('b') else 0}" for port in ports
-              if port not in ("vdd", "gnd", "bl_0")]
+              if port not in SUPPLIES | {"bl_0"}]
     # a ramp of 0.1 V in 10 ns: current divided by slope is the capacitance
     lines += [f"vbl_0 bl_0 0 pwl(0 {vdd} 5n {vdd} 15n {vdd - 0.1})", f"xarray {' '.join(ports)} {top}", ".tran 20p 15n",
               ".meas tran rest find i(vbl_0) at=4n", ".meas tran ramp find i(vbl_0) at=10n", ".end"]
@@ -59,7 +61,7 @@ def operate(t, gds, top: str, rows: int, cols: int, operations: list, workdir, c
     """
     netlist = extract(gds, top, t, workdir, capacitance=True)
     ports = _ports(netlist, top)
-    _expect(ports, {"vdd", "gnd", *(f"wl_{row}" for row in range(rows)),
+    _expect(ports, {*SUPPLIES, *(f"wl_{row}" for row in range(rows)),
                     *(f"{side}_{col}" for side in ("bl", "br") for col in range(cols))})
     starts = [i * SLOT + 1 for i in range(len(operations))]
     lines = _header(t, netlist, corner, temp, vdd) + [".model sw sw(vt=0.5 vh=0.1 ron=200 roff=1g)"]

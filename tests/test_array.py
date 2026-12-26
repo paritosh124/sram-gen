@@ -2,6 +2,7 @@ from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 
+import gdstk
 import pytest
 
 from sramgen.array import build_array
@@ -32,7 +33,8 @@ def test_array_is_drc_clean(rows, cols, deck, tmp_path):
     gds, _, layout = build(CELL, tmp_path, rows, cols)
     violations = run_drc(gds, layout.name, TECH, tmp_path, deck).violations
     print(Counter(v.rule for v in violations), violations[:5])
-    assert violations == []
+    # The exceptions are listed for the shuttle deck and must all still be needed there.
+    assert {v.rule for v in violations} == (CELL.drc_exceptions.keys() if deck else set())
 
 
 @SIZES
@@ -109,6 +111,15 @@ def test_wrong_row_order_is_visible(tmp_path):
     calls = [line for line in spice.read_text().split(".subckt array_4x6")[1].splitlines() if line.startswith("x")]
     kinds = Counter(line.split()[-1].rsplit("__sram_sp_", 1)[1] for line in calls)
     assert kinds == {"cell_opt1": 12, "cell_opt1a": 12, "colend": 6, "colenda": 6}
+
+
+def test_every_net_has_a_pin_shape_under_its_label(tmp_path):
+    gds, _, layout = build(CELL, tmp_path, 2, 2)
+    assert layout.pins.keys() == {"vdd", "gnd", "vpb", "vnb", "bl_0", "bl_1", "br_0", "br_1", "wl_0", "wl_1"}
+    top = next(cell for cell in gdstk.read_gds(gds).cells if cell.name == layout.name)
+    for name, (layer, x, y) in layout.pins.items():
+        pin = tuple(CELL.pin_layers[layer])
+        assert any(p.contain((x, y)) for p in top.polygons if (p.layer, p.datatype) == pin), name
 
 
 def test_boundary_includes_the_edge_cells(tmp_path):

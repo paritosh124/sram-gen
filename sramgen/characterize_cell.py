@@ -35,7 +35,8 @@ def check_cell(b, t, corner: str, temp: int, vdd: float, workdir, wordline: bool
     for bit in (0, 1):
         for op in ("write", "read", "clamped"):
             tag = f"{op}{bit}"
-            nets = {"power": "vdd", "ground": "0", "wordline": "wl", "bitline": f"bl_{tag}", "bitline_bar": f"br_{tag}"}
+            nets = {"power": "vdd", "well_power": "vdd", "ground": "0", "well_ground": "0",
+                    "wordline": "wl", "bitline": f"bl_{tag}", "bitline_bar": f"br_{tag}"}
             lines.append(f"x{tag} {' '.join(nets[b.roles[port]] for port in b.ports)} {b.name}")
             # a write starts from the opposite value, a read from the value itself
             stored = 1 - bit if op == "write" else bit

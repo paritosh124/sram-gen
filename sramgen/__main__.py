@@ -40,8 +40,9 @@ def build(t, b, rows: int, cols: int, out: Path) -> int:
     violations = []
     for name, deck in (("PDK", None), ("shuttle", t.shuttle_deck)):
         found = run_drc(gds, layout.name, t, out / f"drc_{name.lower()}", deck).violations
-        print(f"DRC, {name} deck: {len(found)} violations")
-        violations += found
+        known = [v for v in found if deck and v.rule in b.drc_exceptions]
+        print(f"DRC, {name} deck: {len(found) - len(known)} violations, {len(known)} known exceptions of the foundry cells")
+        violations += [v for v in found if v not in known]
     lvs = run_lvs(gds, layout.name, spice, t, out / "lvs")
     print(f"LVS: {'match' if lvs.match else 'NO MATCH'} ({lvs.log})")
     bits = [[(row + col) % 2 for col in range(cols)] for row in range(rows)]

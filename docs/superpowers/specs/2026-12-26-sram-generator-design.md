@@ -53,7 +53,7 @@ The design first named the single-port cell, then moved to the dual-port cell `o
 
 With a 4:1 column mux the array is 64 rows × 128 columns, about 321 × 105 µm with its edge cells.
 
-The array is a grid described in the bitcell adapter: a repeated unit of two columns and two rows, strap columns between bit columns, and edge cells on all four sides. A substrate strap and a well strap alternate, so every well strip and substrate strip is tied to its supply in every row. SRAM22 straps every fourth column instead and is denser, but it needs tap rows made of cells that are not in the foundry library. The strap columns cost about half the array width; that is the price of using foundry cells only.
+The array is a grid described in the bitcell adapter: a repeated unit of two columns and two rows, strap columns between bit columns, and edge cells on all four sides. A substrate strap and a well strap alternate, so every well strip and substrate strip is tapped in every row. The taps lead to supply wires of their own, `vpb` and `vnb`, which the array brings out as pins. The macro's power grid joins them to `vdd` and `gnd`. SRAM22 straps every fourth column instead and is denser, but it needs tap rows made of cells that are not in the foundry library. The strap columns cost about half the array width; that is the price of using foundry cells only.
 
 One known compromise: the library has no substrate strap for the lower row of each pair, so both rows use `wlstrap_p`. The versions differ in a mask marker layer only. SkyWater should be asked about it before tapeout.
 
@@ -93,7 +93,7 @@ The grid is a generator output with stated strap width and spacing. Straps on me
 
 ## Verification gates
 
-1. DRC: zero violations in the PDK's KLayout deck and in the shuttle's current deck. Both are prechecks with part of the rules, not foundry signoff.
+1. DRC: zero violations in the PDK's KLayout deck. In the shuttle's current deck, zero apart from the exceptions listed in the bitcell adapter. There is one: `MR_mcon.CON.10`, because in the foundry's own core cells local interconnect ends 10 to 15 nm short of the contact edge. SRAM22 widened it in its own copies; we keep the foundry geometry, so the shuttle operator has to agree to this exception. Both are prechecks with part of the rules, not foundry signoff.
 2. Magic DRC on the whole macro: errors are allowed only inside the core marker (`areaid.ce`) of unmodified foundry cells. Generated shapes never carry that marker.
 3. LVS: unique match, with no property or port difference in any cell. Well and substrate connections are part of the comparison.
 4. Simulation on the extracted netlist, trimmed to the critical paths for speed: tt, ss, ff, sf, fs; −40, 27, 100 °C; 1.62, 1.8, 1.98 V. It covers read, write over the opposite value, and unselected columns in a written row (half-select).

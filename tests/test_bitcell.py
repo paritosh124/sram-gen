@@ -118,14 +118,14 @@ def test_empty_manifest_fails(tmp_path):
 def test_port_without_a_role_is_named(tmp_path):
     (tmp_path / "tech").mkdir()
     path = tmp_path / "tech/cell.yaml"
-    path.write_text(Path("tech/sky130_bitcell.yaml").read_text().replace("  VPB: power\n", ""))
+    path.write_text(Path("tech/sky130_bitcell.yaml").read_text().replace("  VPB: well_power\n", ""))
     with pytest.raises(ValueError, match="VPB"):
         load_bitcell(path)
 
 
 @pytest.mark.parametrize("old,new,message", [
-    ("wlstrap R0", "nosuch R0", "nosuch"),
-    ("wlstrap R0", "wlstrap R45", "R45"),
+    ("wlstrapa R0", "nosuch R0", "nosuch"),
+    ("wlstrapa R0", "wlstrapa R45", "R45"),
     ("  bottom: [", "  nowhere: [", "nowhere|bottom"),
 ])
 def test_bad_tile_is_named(old, new, message, tmp_path):

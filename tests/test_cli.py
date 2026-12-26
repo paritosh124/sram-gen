@@ -32,4 +32,4 @@ def test_a_bad_array_fails(tmp_path):
 
 def test_bad_size_is_explained(tmp_path):
     run = sramgen(tmp_path / "out", "--rows", "3")
-    assert run.returncode == 2 and "rows must be a multiple of 2" in run.stderr
+    assert run.returncode == 2 and "rows must be a positive multiple of 2" in run.stderr

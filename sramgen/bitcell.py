@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .data import check, load
 
-ROLES = ("bitline", "bitline_bar", "wordline", "power", "ground")
+ROLES = ("bitline", "bitline_bar", "wordline", "power", "ground", "well_power", "well_ground")
 ORIENTATIONS = ("R0", "R180", "MX", "MY")
 
 
@@ -61,6 +61,8 @@ class Bitcell:
     tiles: dict  # row name -> [(cell key, orientation)] in the order of columns.sizes
     bit_cells: list  # cell key of row 0, 1, ... then repeated
     column_ends: list  # cell keys at the bottom and top of each column
+    pin_layers: dict  # "layer/texttype" of a label -> [layer, datatype] of its pin shape
+    drc_exceptions: dict  # rule of the shuttle deck that the foundry cells break -> why
     lvs_corrections: dict  # text in the vendor LVS netlists that disagrees with the layout
     model_aliases: dict  # model name in the vendor netlists -> name the tools accept
 

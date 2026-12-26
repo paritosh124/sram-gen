@@ -6,6 +6,6 @@ def array_name(rows: int, cols: int) -> str:
 
 
 def net_name(b, port: str, row: int, col: int) -> str:
-    """Bitlines belong to a column, wordlines to a row, power and ground are shared."""
+    """Bitlines belong to a column, wordlines to a row, the supplies are shared."""
     return {"bitline": f"bl_{col}", "bitline_bar": f"br_{col}", "wordline": f"wl_{row}",
-            "power": "vdd", "ground": "gnd"}[b.roles[port]]
+            "power": "vdd", "ground": "gnd", "well_power": "vpb", "well_ground": "vnb"}[b.roles[port]]

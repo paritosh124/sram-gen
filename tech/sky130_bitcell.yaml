@@ -5,7 +5,8 @@ ports: [BL, BR, VGND, VPWR, VPB, VNB, WL]
 storage: [Q, Q_bar]   # internal nodes, true then complement
 spice: sram_sp_cell_opt1/sky130_fd_bd_sram__sram_sp_cell_opt1.spice   # for simulation, without parasitic devices
 
-# What each port or pin label does, in every cell below. BL1 of the column end is next to BR of the bitcell.
+# What each port or pin label does, in every cell below. The wells have supply wires of their own inside the array
+# (VPB, VNB); whoever uses the array connects them. BL1 of the column end is next to BR of the bitcell.
 roles:
   BL: bitline
   BR: bitline_bar
@@ -13,16 +14,16 @@ roles:
   BL1: bitline_bar
   WL: wordline
   VPWR: power
-  VPB: power
+  VPB: well_power
   VGND: ground
-  VNB: ground
+  VNB: well_ground
 
 # Only cells that hold devices have ports and a netlist. The "a" versions differ in mask markers only.
 cells:
   opt1: {name: sky130_fd_bd_sram__sram_sp_cell_opt1, dir: sram_sp_cell_opt1, ports: [BL, BR, VGND, VPWR, VPB, VNB, WL]}
   opt1a: {name: sky130_fd_bd_sram__sram_sp_cell_opt1a, dir: sram_sp_cell_opt1a, ports: [BL, BR, VGND, VPWR, VPB, VNB, WL]}
-  colend: {name: sky130_fd_bd_sram__sram_sp_colend, dir: sram_sp_colend, ports: [BL1, VPWR, VGND, BL0]}
-  colenda: {name: sky130_fd_bd_sram__sram_sp_colenda, dir: sram_sp_colenda, ports: [BL1, VPWR, VGND, BL0]}
+  colend: {name: sky130_fd_bd_sram__sram_sp_colend, dir: sram_sp_colend, ports: [BL1, VPWR, VGND, BL0, VNB]}
+  colenda: {name: sky130_fd_bd_sram__sram_sp_colenda, dir: sram_sp_colenda, ports: [BL1, VPWR, VGND, BL0, VNB]}
   colend_cent: {name: sky130_fd_bd_sram__sram_sp_colend_cent, dir: sram_sp_colend_cent}
   colenda_cent: {name: sky130_fd_bd_sram__sram_sp_colenda_cent, dir: sram_sp_colenda_cent}
   colend_p_cent: {name: sky130_fd_bd_sram__sram_sp_colend_p_cent, dir: sram_sp_colend_p_cent}
@@ -65,8 +66,21 @@ tiles:
 bit_cells: [opt1a, opt1]
 column_ends: [colenda, colend]
 
-# Text in the vendor LVS netlists that disagrees with the layout.
-lvs_corrections: {}
+# Layer/texttype of a label -> layer and datatype of the pin shape around it.
+pin_layers: {64/5: [64, 16], 64/59: [122, 16], 66/5: [66, 16], 68/5: [68, 16], 69/5: [69, 16]}
+
+# Rules of the shuttle deck that the unmodified foundry cells break. Nothing else may be violated.
+drc_exceptions:
+  MR_mcon.CON.10: local interconnect ends 10 to 15 nm short of the contact edge in the bitcell, colend, rowend and wlstrap
+
+# Text in the vendor LVS netlists that disagrees with the layout. All of it is about devices without a function.
+lvs_corrections:
+  # The two PFETs with source and drain on one node are drawn 0.14 wide and 0.025 long.
+  "sky130_fd_pr__special_pfet_latch w=0.07 l=0.095": "sky130_fd_pr__special_pfet_latch w=0.14 l=0.025"
+  # The column end holds half a pass transistor, always off: its gate and body are the substrate supply.
+  "colend BL1 VPWR VGND BL0": "colend BL1 VPWR VGND BL0 VNB"
+  "colenda BL1 VPWR VGND BL0": "colenda BL1 VPWR VGND BL0 VNB"
+  "BL1 a_0_24# BL1 VGND sky130_fd_pr__nfet_01v8 w=0.07 l=0.21": "BL1 VNB BL1 VNB sky130_fd_pr__special_nfet_pass w=0.14 l=0.14"
 # The PDK's special_pfet_pass wrapper is malformed; the PDK itself names special_pfet_latch as the correct model.
 model_aliases:
   sky130_fd_pr__special_pfet_pass: sky130_fd_pr__special_pfet_latch

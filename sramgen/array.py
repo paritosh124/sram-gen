@@ -13,16 +13,21 @@ class ArrayLayout:
     name: str
     bbox: tuple  # everything drawn, including overhang
     boundary: tuple  # the grid, including edge cells
-    pins: dict  # name -> (layer/texttype, x, y) of its lowest, leftmost label
+    pins: dict  # name -> (layer/texttype, x, y) of the one pin shape drawn for it
 
 
-def _load(cell, roles):
-    """The cell flattened, with its pin labels removed and returned separately."""
+def _load(cell, roles, pin_layers):
+    """The cell flattened, and its pins as (label, pin shape or None). The labels are removed from the cell."""
     source = gdstk.read_gds(cell.gds)
     flat = next(c for c in source.cells if c.name == cell.name).copy(cell.name).flatten()
-    labels = [label for label in flat.labels if label.text in roles]
+    pins = []
+    for label in flat.labels:
+        if label.text in roles:
+            layer = tuple(pin_layers[f"{label.layer}/{label.texttype}"])
+            shapes = [p for p in flat.polygons if (p.layer, p.datatype) == layer and p.contain(label.origin)]
+            pins.append((label, shapes[0] if shapes else None))
     flat.remove(*flat.labels)
-    return flat, labels
+    return flat, pins
 
 
 def build_array(b, rows: int, cols: int, out_gds: Path) -> ArrayLayout:
@@ -35,18 +40,20 @@ def build_array(b, rows: int, cols: int, out_gds: Path) -> ArrayLayout:
         for column_name, x0, col in columns:
             key, orientation = b.tiles[row_name][order[column_name]]
             if key not in loaded:
-                loaded[key] = _load(b.cells[key], b.roles)
-            cell, labels = loaded[key]
+                loaded[key] = _load(b.cells[key], b.roles, b.pin_layers)
+            cell, cell_pins = loaded[key]
             flip_x, flip_y = orientation in ("MY", "R180"), orientation in ("MX", "R180")
             x = x0 + flip_x * b.columns.sizes[column_name]
             y = y0 + flip_y * b.rows.sizes[row_name]
             top.add(gdstk.Reference(cell, (x, y), rotation=math.pi if flip_x else 0, x_reflection=flip_x != flip_y))
-            for label in labels:
-                lx, ly = label.origin
-                at = (x - lx if flip_x else x + lx, y - ly if flip_y else y + ly)
+            place = lambda point: (x - point[0] if flip_x else x + point[0], y - point[1] if flip_y else y + point[1])
+            for label, shape in cell_pins:
+                at = place(label.origin)
                 name = net_name(b, label.text, row, col)
                 top.add(gdstk.Label(name, at, layer=label.layer, texttype=label.texttype))
-                pins.setdefault(name, (f"{label.layer}/{label.texttype}", *at))
+                if shape is not None and name not in pins:
+                    pins[name] = (f"{label.layer}/{label.texttype}", *at)
+                    top.add(gdstk.Polygon([place(p) for p in shape.points], shape.layer, shape.datatype))
 
     out = gdstk.Library()
     out.add(top, *(cell for cell, _ in loaded.values()))
