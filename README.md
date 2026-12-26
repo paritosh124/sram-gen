@@ -1,6 +1,6 @@
 # sram-gen
 
-SRAM macro generator for open PDKs, first target sky130. Work in progress: it builds and checks a bitcell array, and each circuit around it: precharge, column mux, sense amplifier, write driver, wordline driver, decoders, control and flip-flops. Array, column circuits and wordline drivers are joined into one layout. Decoders, control and flip-flops are not wired to it yet, so this is not a finished memory. Read data is valid only until the clock falls, because the data latch is still missing. Nothing here has been verified on silicon.
+SRAM macro generator for open PDKs, first target sky130. Work in progress: it builds and checks a bitcell array, and each circuit around it: precharge, column mux, sense amplifier, write driver, wordline driver, decoders, control and flip-flops. Array, column circuits and wordline drivers are joined into one layout. Decoders, control and flip-flops are not wired to it yet, so this is not a finished memory. Read data is valid only until the clock falls, because the data latch is still missing. At the hottest, highest-voltage corner point (sf, 100 °C, 1.98 V), simulation predicts that about 97% of 256 × 32 memories have no cell that fails in a read; everywhere else it is at least 99%. Nothing here has been verified on silicon.
 
 ## Run it
 

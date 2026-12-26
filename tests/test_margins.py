@@ -13,6 +13,8 @@ from limits import CELL_SPREAD, WEAKEST_CELL
 TECH = load_tech(Path("tech/sky130.yaml"))
 CELL = load_bitcell(Path("tech/sky130_bitcell.yaml"))
 ROWS, CELLS = 64, 8192
+# Share of memories without a cell that fails, where the owner accepted less than 99 %: see gate 6 of the design
+ACCEPTED = {("sf", 100, 1.98): 0.97}
 SAMPLES = {"snm": 4000, "write": 200, "read": 200, "leak": 200}
 
 
@@ -85,8 +87,10 @@ def margins(tmp_path, *kinds) -> dict:
 
 
 def test_noise_margin_holds_for_a_whole_memory(tmp_path):
-    for r in margins(tmp_path, "snm")["snm"]:
-        assert r.mean > required_sigma(CELLS, 2, 0.99) * r.sigma
+    results = margins(tmp_path, "snm")["snm"]
+    assert ACCEPTED.keys() <= {r.point for r in results}, "an exception that is not tested"
+    for r in results:
+        assert r.mean > required_sigma(CELLS, 2, ACCEPTED.get(r.point, 0.99)) * r.sigma
 
 
 def test_writes_and_reads_hold_for_a_whole_memory(tmp_path):
