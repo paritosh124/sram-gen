@@ -29,8 +29,10 @@ def run_lvs(gds: Path, top: str, netlist: Path, tech, workdir: Path) -> LvsResul
     layout = extract(gds, top, tech, workdir)
     log = workdir / "lvs.txt"
     log.unlink(missing_ok=True)
-    run_tool(["netgen", "-batch", "lvs", f"{layout} {top}", f"{netlist} {top}",
-              str(tech.pdk_path(tech.netgen_setup)), str(log)], workdir)
+    # Netgen splits its arguments on spaces, so pass plain names relative to workdir
+    (workdir / "schematic.spice").write_bytes(netlist.read_bytes())
+    run_tool(["netgen", "-batch", "lvs", f"{layout.name} {top}", f"schematic.spice {top}",
+              str(tech.pdk_path(tech.netgen_setup)), log.name], workdir)
     text = require_file(log).read_text()
     if "Final result:" not in text:
         raise ToolError(f"netgen gave no result:\n{text[-2000:]}")
