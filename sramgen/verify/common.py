@@ -31,7 +31,7 @@ def run_magic(script: str, tech, workdir: Path) -> str:
 
 def load_gds_script(gds: Path, top: str) -> str:
     return f"""gds read {{{gds}}}
-if {{![cellname list exists {top}]}} {{ puts "no cell {top}"; quit -noprompt }}
+if {{[cellname list exists {top}] eq "0"}} {{ puts "no cell {top}"; quit -noprompt }}
 load {top}
 select top cell"""
 
