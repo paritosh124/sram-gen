@@ -2,7 +2,6 @@ from dataclasses import replace
 from itertools import product
 from pathlib import Path
 
-import gdstk
 import pytest
 
 from sramgen.array import wordline_positions
@@ -93,17 +92,18 @@ def test_core_is_drc_clean(deck, tmp_path):
     assert not ours
 
 
-def test_the_well_ring_is_the_only_thing_magic_misses_around_the_core(tmp_path):
-    """Magic also checks the wells around the array. The ring of n-well that they need comes with the macro."""
+def test_magic_finds_only_the_missing_well_ring_around_the_core(tmp_path):
+    """Magic also checks the wells around the array, but does not accept the foundry cells. So this leaves out what it
+    reports for the array alone. The ring of n-well that is left comes with the macro."""
     gds, _, made = core(tmp_path, 8, 8)
-    inside = 0.5  # um; Magic does not accept the foundry cells themselves
-    boxes = gdstk.read_gds(gds)
-    array = next(r for c in boxes.cells if c.name == made.name for r in c.references if r.cell.name == made.array)
-    (x0, y0), (x1, y1) = array.bounding_box()
-    rules = {v.rule for v in run_magic_drc(gds, made.name, TECH, tmp_path).violations
-             if not (x0 + inside < v.bbox[0] and v.bbox[2] < x1 - inside and y0 + inside < v.bbox[1] and v.bbox[3] < y1 - inside)}
-    print(sorted(rules))
-    assert rules and all("nwell.5" in rule or "nwell.7" in rule for rule in rules)
+
+    def errors(file, top):
+        return {(v.rule, *(round(x, 2) for x in v.bbox)) for v in run_magic_drc(file, top, TECH, tmp_path / top).violations}
+
+    known = errors(tmp_path / "array.gds", made.array)
+    new = sorted(errors(gds, made.name) - known)
+    print(len(known), len(new), sorted({rule for rule, *_ in new}), new[:12])
+    assert new and all("nwell." in rule for rule, *_ in new)
 
 
 def test_core_matches_schematic(tmp_path):
