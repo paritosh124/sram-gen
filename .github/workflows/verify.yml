@@ -1,0 +1,14 @@
+name: verify
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test on bare runner
+        run: |
+          pip install pytest
+          pytest -v
