@@ -2,8 +2,12 @@
 
 Netlist: the whole macro extracted from its layout with parasitic capacitance, with or without wire
 resistance. The supply rises
-from 0, so the cells wake up in any state.
+from 0. The transistors have no mismatch, so every cell wakes up in the same state each time.
 """
+import re
+
+import numpy as np
+
 from .characterize_array import _pwl
 from .characterize_control import _steps
 from .verify import run_sim
@@ -11,6 +15,7 @@ from .verify.common import make_dir
 from .verify.lvs import extract, subcircuit_ports
 
 OUT_LOAD_FF = 30
+SUPPLY_NODES = 60
 RAMP = 5  # ns for the supply to rise
 
 
@@ -27,15 +32,17 @@ def expected_reads(operations: list) -> list:
 
 
 def operate_macro(t, gds, top: str, operations: list, period: float, workdir, corner, temp, vdd, setup: float = 1.0,
-                  hold: float = 0.5, resistance: bool = False,
-                  limit: int = 900, threads: int = 1) -> tuple:
+                  hold: float = 0.5, resistance: bool = False, limit: int = 900) -> dict:
     """Run ("write", address, word), ("read", address, None) and ("idle", None, None), one in each clock cycle.
 
     Every input has its value only from `setup` before the rising clock edge until `hold` after it, and the opposite one
-    at all other times. Returns what `dout` holds in every cycle, None for a bit that is not at one level for long enough,
-    and the longest time from a clock edge to a change of `dout`, all times in ns. In the cycle of a read `dout` has to be
-    right before the next clock edge, in every other cycle all the time. With `resistance`, the netlist has the resistance
-    of every wire, and each supply enters at one strap.
+    at all other times. Times are in ns. Returns
+    held: the bits of `dout` in every cycle, None for one that is not at one level for long enough. In the cycle of a read
+    it has to be right before the next clock edge, in every other cycle all the time.
+    delay: the longest time from the clock edge of a read until every bit of `dout` is right and stays so.
+    drop: with `resistance`, the largest distance in volts of a supply node from its pin, sampled at SUPPLY_NODES devices of
+    each supply; otherwise None. Every supply enters at one strap. The bitcells are not covered: Magic connects their
+    ground terminals to the pin itself, without the resistance of the array's ground wires.
     """
     workdir = make_dir(workdir)
     netlist = extract(gds, top, t, workdir, capacitance=True, resistance=resistance)
@@ -69,17 +76,30 @@ def operate_macro(t, gds, top: str, operations: list, period: float, workdir, co
             start = edge + period - 1 if kind == "read" else edge
             lines += [f".meas tran {which}_{i}_{bit} {which} v(dout_{bit}) from={start:g}n to={edge + period:g}n"
                       for which in ("min", "max")]
-            before = shown[i - 1] if i else None
-            if kind == "read" and before is not None and (before ^ shown[i]) >> bit & 1:
-                lines.append(f".meas tran delay_{i}_{bit} when v(dout_{bit})={vdd / 2:g} cross=1 td={edge:g}n")
     waves = [f"v({port})" for port in ports if port not in ("vdd", "gnd")]
+    inner = []
+    if resistance:
+        for supply, extreme in (("vdd", "min"), ("gnd", "max")):
+            nodes = sorted(set(re.findall(rf"\b{supply}\.t\d+", netlist.read_text())))
+            for i, node in enumerate(nodes[::max(1, len(nodes) // SUPPLY_NODES)]):
+                inner.append(f"v(xmacro.{node})")
+                lines.append(f".meas tran {supply}_{i} {extreme} {inner[-1]} from={edges[0]:g}n to={end:g}n")
     # Without .save, ngspice keeps the waveform of every node
-    lines += [f".save {' '.join(waves)}", f".tran 50p {end:g}n uic", ".end"]
-    m = run_sim("\n".join(lines) + "\n", workdir, waves, limit, threads)
+    lines += [f".save {' '.join(waves + inner)}", f".tran 50p {end:g}n uic", ".end"]
+    m = run_sim("\n".join(lines) + "\n", workdir, waves, limit)
 
     def level(i, bit):
         return 1 if m[f"min_{i}_{bit}"] > 0.9 * vdd else 0 if m[f"max_{i}_{bit}"] < 0.1 * vdd else None
 
     held = [[level(i, bit) for bit in range(words)] for i in range(len(operations))]
-    delays = [value * 1e9 - edges[int(name.split("_")[1])] for name, value in m.items() if name.startswith("delay_")]
-    return held, max(delays)
+    table = np.loadtxt(workdir / "waves.txt")
+    time, delay = table[:, 0] * 1e9, 0.0
+    for edge, (kind, _, _), word in zip(edges, operations, shown):
+        if kind == "read":
+            during = (time > edge) & (time < edge + period)
+            for bit in range(words):
+                high = table[during, 1 + waves.index(f"v(dout_{bit})")] > vdd / 2
+                wrong = time[during][high != bool(word >> bit & 1)]
+                delay = max(delay, wrong[-1] - edge if len(wrong) else 0)
+    drops = [vdd - value if name.startswith("vdd_") else value for name, value in m.items() if name[:4] in ("vdd_", "gnd_")]
+    return {"held": held, "delay": delay, "drop": max(drops, default=None)}

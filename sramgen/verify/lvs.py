@@ -20,13 +20,14 @@ NOT_COMPARED = re.compile(r"^.*black ?box.*$", re.I | re.M)
 
 def extract(gds: Path, top: str, tech, workdir: Path, capacitance: bool = False, resistance: bool = False) -> Path:
     """Netlist extracted from the layout; with `capacitance`, parasitic capacitors are included, and with `resistance`
-    the resistors of all wires and vias. A supply pin is then one point of the layout: the place of its label."""
+    the resistors of all wires and vias. A supply pin is then one point of the layout: the place of its label.
+    Magic does not find the ground terminals of the bitcells there and connects them to the pin itself."""
     workdir = make_dir(workdir)
     out = workdir / "layout.spice"
     out.unlink(missing_ok=True)
     # Flat, because extracting cell by cell gives negative capacitances to the substrate and does not finish within
     # 15 minutes on an array of 64 x 128.
-    run_magic(f"""{load_gds_script(require_file(gds), top)}
+    log = run_magic(f"""{load_gds_script(require_file(gds), top)}
 flatten -dotoplabels flat_copy
 load flat_copy
 cellname delete {top}
@@ -44,6 +45,9 @@ ext2spice -o {{{out}}}""", tech, workdir)
         check_capacitors(require_file(out).read_text())
     if resistance and not RESISTOR.search(require_file(out).read_text()):
         raise ToolError("no wire resistance was extracted")
+    ideal = set(re.findall(r"Missing terminal .* on net (\S+)", log)) - {"gnd"}
+    if ideal:
+        raise ToolError(f"devices without the resistance of their wire on {', '.join(sorted(ideal)[:5])}")
     return require_file(out)
 
 

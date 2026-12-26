@@ -8,22 +8,25 @@ PERIOD = 20  # ns, the 50 MHz of the design
 
 
 def program(rows) -> list:
-    """Two words in the first and the last row, and a neighbour of the first. Every address bit changes, each word is
-    overwritten once, and `dout` has to stay through writes and idle cycles."""
-    first, last, neighbour = 0, 4 * rows - 1, 4
-    return [("write", first, 0b01), ("write", last, 0b10), ("write", neighbour, 0b10), ("read", first, None),
-            ("read", last, None), ("idle", None, None), ("write", first, 0b11), ("read", neighbour, None),
-            ("write", last, 0b01), ("read", last, None), ("read", first, None), ("read", neighbour, None)]
+    """The four columns in the first and the last row, and the row next to the first. Between the first two reads every
+    address bit changes. Each write beside a stored word, in the same row, must leave that word alone. One word is
+    overwritten and read at once. `dout` has to stay through writes and idle cycles."""
+    end = 4 * rows
+    return [("write", 0, 0b01), ("write", 1, 0b10), ("write", end - 1, 0b10), ("write", end - 2, 0b01), ("write", 4, 0b10),
+            ("read", 0, None), ("read", end - 1, None), ("idle", None, None), ("read", 1, None), ("read", end - 2, None),
+            ("write", 0, 0b10), ("read", 0, None), ("write", end - 1, 0b01), ("read", end - 1, None), ("read", 4, None)]
 
 
 def short_program(rows) -> list:
-    """For the slow netlist with wire resistance: opposite words at both ends of the array, every address bit changes."""
-    first, last = 0, 4 * rows - 1
-    return [("write", first, 0b01), ("write", last, 0b10), ("read", first, None), ("read", last, None)]
+    """For the slow netlist with wire resistance: overwrite a known word, then read opposite words from the two ends of
+    the same bitlines, one right after the other."""
+    end = 4 * rows
+    return [("write", 0, 0b01), ("write", 0, 0b10), ("write", end - 4, 0b01), ("read", end - 4, None), ("read", 0, None)]
 
 
-def test_what_the_program_should_show():
-    assert expected_reads(program(16)) == [None, None, None, 0b01, 0b10, 0b10, 0b10, 0b10, 0b10, 0b01, 0b11, 0b10]
+def test_what_the_programs_should_show():
+    assert expected_reads(program(16)) == [None] * 5 + [0b01, 0b10, 0b10, 0b10, 0b01, 0b01, 0b10, 0b10, 0b01, 0b10]
+    assert expected_reads(short_program(16)) == [None] * 3 + [0b01, 0b10]
 
 
 POINTS = [(16, "tt", 27, 1.8), (16, "ss", -40, 1.62), (16, "fs", 100, 1.62), (16, "ff", -40, 1.98), (16, "sf", 100, 1.98),
@@ -35,10 +38,12 @@ POINTS = [(16, "tt", 27, 1.8), (16, "ss", -40, 1.62), (16, "fs", 100, 1.62), (16
 def test_memory_returns_what_was_written(rows, corner, temp, vdd, wires, tmp_path):
     gds, _, made = build(tmp_path, rows)
     operations = (short_program if wires == "resistance" else program)(rows)
-    held, delay = operate_macro(TECH, gds, made.name, operations, PERIOD, tmp_path / "sim", corner, temp, vdd,
-                                resistance=wires == "resistance")
-    print(f"macro {made.name} extracted with {wires}, {corner} {temp}C {vdd}V, {PERIOD} ns: clock to output {delay:.2f} ns, dout {held}")
-    for (kind, *_), bits, word in zip(operations, held, expected_reads(operations)):
+    m = operate_macro(TECH, gds, made.name, operations, PERIOD, tmp_path / "sim", corner, temp, vdd,
+                      resistance=wires == "resistance", limit=2400)
+    print(f"macro {made.name} extracted with {wires}, {corner} {temp}C {vdd}V, {PERIOD} ns: clock to output {m['delay']:.2f} ns, "
+          f"supply drop {m['drop']}, dout {m['held']}")
+    for (kind, *_), bits, word in zip(operations, m["held"], expected_reads(operations)):
         if word is not None:
             assert bits == [word >> i & 1 for i in range(2)], kind
-    assert delay < PERIOD / 2
+    assert 0 < m["delay"] < PERIOD / 2
+    assert (m["drop"] is not None) == (wires == "resistance") and (m["drop"] or 0) < 0.05 * vdd

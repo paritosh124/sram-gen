@@ -80,6 +80,8 @@ def test_every_supply_is_one_piece_of_metal(tmp_path):
     assert {net.names for net in nets if net.names} == {(name,) for name in made.pins}  # and every pin a net of its own
 
 
-def test_a_macro_with_too_few_rows_is_named(tmp_path):
-    with pytest.raises(ValueError, match="at least 16 rows, got 8"):
-        build(tmp_path, 8)
+@pytest.mark.parametrize("rows,cols,what", [(8, 8, "at least 16 rows, got 8"), (128, 8, "at most 64 rows and 128 columns"),
+                                            (16, 256, "at most 64 rows and 128 columns")])
+def test_a_size_that_is_not_supported_is_named(rows, cols, what, tmp_path):
+    with pytest.raises(ValueError, match=what):
+        build(tmp_path, rows, cols)

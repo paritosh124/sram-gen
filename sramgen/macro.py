@@ -26,6 +26,8 @@ SUPPLY = {"vdd": "vdd", "gnd": "gnd", "vpb": "vdd", "vnb": "gnd"}
 CHANNEL = 9.0  # column circuits to logic
 SPACE = 3.0  # between other blocks
 PINS = 3.5  # below the flip-flops
+# The delay of the replica wordline fits this size, and larger memories were never simulated
+MAX_ROWS, MAX_COLS = 64, 128
 
 
 @dataclass(frozen=True)
@@ -116,6 +118,8 @@ def _moved(box: tuple, origin: tuple) -> tuple:
 
 def build_macro(b, t, f, rows: int, cols: int, joined: int, workdir, out_gds) -> Macro:
     """`joined` replica cells pull the replica bitline."""
+    if rows > MAX_ROWS or cols > MAX_COLS:
+        raise ValueError(f"a macro has at most {MAX_ROWS} rows and {MAX_COLS} columns, got {rows} x {cols}")
     r, gap, blocks = t.rules, t.rules["array_gap"], logic_blocks(t, rows)
     name = f"sram_{4 * rows}x{cols // 4}"
     build = _Builder(t, name)
