@@ -9,6 +9,10 @@ spice: openram_dp_cell/sky130_fd_bd_sram__openram_dp_cell.base.spice     # for s
 lvs_spice: openram_dp_cell/sky130_fd_bd_sram__openram_dp_cell.lvs.spice  # for layout versus schematic
 mirror_x: true
 mirror_y: true
+# The vendor's lvs.spice gives the two parasitic PFETs as W=0.07 L=0.15. The layout, and the vendor's
+# own lvs.calibre.spice, give W=0.14 L=0.08.
+lvs_corrections:
+  "sky130_fd_pr__special_pfet_latch W=0.07 L=0.15": "sky130_fd_pr__special_pfet_latch W=0.14 L=0.08"
 # Rows that close the top and bottom of the array, listed from the array outward.
 end_rows:
   - name: sky130_fd_bd_sram__openram_dp_cell_dummy

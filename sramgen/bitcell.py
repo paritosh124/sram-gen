@@ -25,6 +25,7 @@ class Bitcell:
     lvs_spice: Path
     mirror_x: bool
     mirror_y: bool
+    lvs_corrections: dict  # text in the vendor LVS netlist that disagrees with the layout
     end_rows: list  # EndCell rows closing the array, from the array outward
     model_aliases: dict  # model name in the vendor netlists -> name the tools accept
 
@@ -34,7 +35,10 @@ class Bitcell:
     def lvs_netlist(self, workdir: Path, cell=None) -> Path:
         out = self._aliased((cell or self).lvs_spice, workdir)
         # the extractor writes plain micrometres
-        out.write_text(re.sub(r"\b([wl]=[\d.]+)u\b", r"\1", out.read_text(), flags=re.I))
+        text = re.sub(r"\b([wl]=[\d.]+)u\b", r"\1", out.read_text(), flags=re.I)
+        for old, new in self.lvs_corrections.items():
+            text = text.replace(old, new)
+        out.write_text(text)
         return out
 
     def _aliased(self, source: Path, workdir: Path) -> Path:
