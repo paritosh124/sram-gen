@@ -24,3 +24,4 @@ model_lib: libs.tech/ngspice/sky130.lib.spice
 magicrc: libs.tech/magic/sky130A.magicrc
 netgen_setup: libs.tech/netgen/sky130A_setup.tcl
 drc_style: drc(full)
+klayout_deck: libs.tech/klayout/drc/sky130A_mr.drc

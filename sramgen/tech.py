@@ -18,6 +18,7 @@ class Tech:
     magicrc: str
     netgen_setup: str
     drc_style: str
+    klayout_deck: str
 
     def pdk_path(self, relative: str) -> Path:
         return Path(os.environ["PDK_ROOT"]) / self.name / relative

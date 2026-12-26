@@ -1,4 +1,4 @@
-"""Write and read one bitcell in simulation."""
+"""Write and read one bitcell through port 0, with port 1 idle."""
 from dataclasses import dataclass
 
 from .verify import run_sim
@@ -25,11 +25,11 @@ def check_cell(b, t, corner: str, temp: int, vdd: float, workdir, wordline: bool
         f"vwl wl 0 pulse(0 {vdd if wordline else 0} 1n 0.1n 0.1n 4n)",
     ]
     measures, initial = [], []
-    supplies = {"VGND": "0", "VPWR": "vdd", "VPB": "vdd", "VNB": "0", "WL": "wl"}
+    idle = {"GND": "0", "VDD": "vdd", "WL0": "wl", "WL1": "0", "BL1": "vdd", "BR1": "vdd"}
     for bit in (0, 1):
         for op in ("w", "r"):
             tag = f"{op}{bit}"
-            nets = {**supplies, "BL": f"bl_{tag}", "BR": f"br_{tag}"}
+            nets = {**idle, "BL0": f"bl_{tag}", "BR0": f"br_{tag}"}
             lines.append(f"x{tag} {' '.join(nets[p] for p in b.ports)} {b.name}")
             # a write starts from the opposite value, a read from the value itself
             stored = 1 - bit if op == "w" else bit

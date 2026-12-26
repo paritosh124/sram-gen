@@ -1,7 +1,13 @@
+import re
+import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
 from pathlib import Path
 
-from .common import load_gds_script, require_file, run_magic
+import gdstk
+
+from .common import ToolError, load_gds_script, require_file, run_magic, run_tool
+
+POINT = re.compile(r"(-?[\d.]+),(-?[\d.]+)")
 
 
 @dataclass(frozen=True)
@@ -15,7 +21,7 @@ class DrcReport:
     violations: list
 
 
-def run_drc(gds: Path, top: str, tech, workdir: Path) -> DrcReport:
+def run_magic_drc(gds: Path, top: str, tech, workdir: Path) -> DrcReport:
     workdir = Path(workdir).resolve()
     gds = require_file(gds)
     report = workdir / "drc.txt"
@@ -39,4 +45,25 @@ close $fp""", tech, workdir)
     for line in lines[1:-1]:
         rule, box = line.split("\t")
         violations.append(Violation(rule, tuple(float(v) * scale for v in box.split())))
+    return DrcReport(violations)
+
+
+def run_drc(gds: Path, top: str, tech, workdir: Path) -> DrcReport:
+    """The foundry rule deck in KLayout."""
+    workdir = Path(workdir).resolve()
+    gds = require_file(gds)
+    if top not in {cell.name for cell in gdstk.read_gds(gds).cells}:
+        raise ToolError(f"{gds}: no cell {top}")
+    report = workdir / "drc.xml"
+    report.unlink(missing_ok=True)
+    options = {"input": gds, "top_cell": top, "report": report, "feol": "true", "beol": "true", "offgrid": "true"}
+    args = ["klayout", "-b", "-r", str(tech.pdk_path(tech.klayout_deck))]
+    for key, value in options.items():
+        args += ["-rd", f"{key}={value}"]
+    run_tool(args, workdir)
+    violations = []
+    for item in ElementTree.parse(require_file(report)).getroot().iter("item"):
+        points = [(float(x), float(y)) for v in item.iter("value") for x, y in POINT.findall(v.text or "")]
+        xs, ys = zip(*points) if points else ((0.0,), (0.0,))
+        violations.append(Violation(item.findtext("category").strip("'"), (min(xs), min(ys), max(xs), max(ys))))
     return DrcReport(violations)

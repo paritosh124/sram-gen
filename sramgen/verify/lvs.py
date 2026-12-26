@@ -10,13 +10,15 @@ class LvsResult:
     log: Path
 
 
-def extract(gds: Path, top: str, tech, workdir: Path) -> Path:
-    """Netlist extracted from the layout, without parasitics."""
+def extract(gds: Path, top: str, tech, workdir: Path, capacitance: bool = False) -> Path:
+    """Netlist extracted from the layout; with `capacitance`, parasitic capacitors are included."""
     out = workdir / "layout.spice"
     out.unlink(missing_ok=True)
     run_magic(f"""{load_gds_script(require_file(gds), top)}
 extract all
 ext2spice lvs
+ext2spice subcircuit top on
+{'ext2spice cthresh 0' if capacitance else ''}
 ext2spice -o {{{out}}}""", tech, workdir)
     return require_file(out)
 

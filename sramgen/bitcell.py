@@ -16,15 +16,19 @@ class Bitcell:
     lvs_spice: Path
     mirror_x: bool
     mirror_y: bool
-    edge_cells: dict
-    strap_every: int
-    sim_aliases: dict  # model name in the vendor netlist -> name the simulator accepts
+    model_aliases: dict  # model name in the vendor netlists -> name the tools accept
 
     def sim_netlist(self, workdir: Path) -> Path:
-        text = self.spice.read_text()
-        for old, new in self.sim_aliases.items():
+        return self._aliased(self.spice, workdir)
+
+    def lvs_netlist(self, workdir: Path) -> Path:
+        return self._aliased(self.lvs_spice, workdir)
+
+    def _aliased(self, source: Path, workdir: Path) -> Path:
+        text = source.read_text()
+        for old, new in self.model_aliases.items():
             text = text.replace(old, new)
-        out = Path(workdir).resolve() / self.spice.name
+        out = Path(workdir).resolve() / source.name
         out.write_text(text)
         return out
 
@@ -35,5 +39,4 @@ def load_bitcell(path: Path) -> Bitcell:
     root = path.parent.parent / data.pop("root")
     for key in ("gds", "spice", "lvs_spice"):
         data[key] = root / data[key]
-    data["edge_cells"] = {k: root / v for k, v in data["edge_cells"].items()}
     return Bitcell(**data)
