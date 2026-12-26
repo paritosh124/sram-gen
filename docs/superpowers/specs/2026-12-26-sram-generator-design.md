@@ -17,7 +17,7 @@ Build an SRAM macro entirely from code with open-source tools, written so the sa
 ## Non-goals
 
 - Designing a new bitcell.
-- Byte write mask, ECC, redundancy, built-in self-test, multiple ports, power-down modes.
+- Byte write mask, ECC, redundancy, built-in self-test, a second usable port, power-down modes.
 - Beating OpenRAM or foundry macros on area or speed.
 
 ## What would count as failure
@@ -31,7 +31,7 @@ Build an SRAM macro entirely from code with open-source tools, written so the sa
 - Open tools only: Python, gdsfactory, ngspice, Magic, Netgen, KLayout, a Verilog simulator.
 - Tools run on GitHub Actions runners with pinned tool and PDK versions; nothing needs installing on a developer machine.
 - The foundry bitcell library `sky130_fd_bd_sram` uses special design rules, so open DRC decks can report errors inside the array.
-- The base single-port cell is 1.20 × 1.58 µm. The size of the variant finally chosen must be read from its own files.
+- The bitcell is the foundry dual-port cell `openram_dp_cell`, pitch 3.12 × 1.975 µm. The macro uses port 0; port 1's wordline is held low. (Changed on 2026-12-26 from the single-port cell: the single-port cell alone reports 27 violations in the open KLayout deck and no reference array exists for comparison, while the dual-port cell and the PDK's 1 KB macro report none. Cost: a larger array.)
 
 ## Approaches considered
 
@@ -45,7 +45,7 @@ Build an SRAM macro entirely from code with open-source tools, written so the sa
 
 ### Organization
 
-With a 4:1 column mux the array is 64 rows × 128 columns, about 154 × 101 µm using the base cell. Ports: `clk`, `csb`, `web`, `addr[7:0]`, `din[31:0]`, `dout[31:0]`.
+With a 4:1 column mux the array is 64 rows × 128 columns, about 399 × 126 µm. Ports: `clk`, `csb`, `web`, `addr[7:0]`, `din[31:0]`, `dout[31:0]`.
 
 ### Code layers
 
@@ -81,7 +81,7 @@ The grid is a generator output with stated strap width and spacing. Extraction i
 
 ## Verification gates
 
-1. DRC: zero errors outside the bitcell array. Every waived error inside it is listed and explained.
+1. DRC: zero violations in the PDK's KLayout deck (`sky130A_mr.drc`), with no waivers. Magic's deck reports 404 violations on the foundry cell alone, so it gates periphery cells only.
 2. LVS: unique match.
 3. Simulation on the extracted netlist, trimmed to the critical paths for speed: tt, ss, ff, sf, fs; −40, 27, 100 °C; 1.62, 1.8, 1.98 V.
 4. Function: a March C− test on the Verilog model, and read and write patterns on a small extracted macro.
@@ -99,7 +99,7 @@ The GF180 documentation I searched offers finished SRAM macros and no separate b
 | Step | Done when |
 |---|---|
 | M0 environment | A sample cell passes DRC, LVS and simulation from one command |
-| M1 bitcell adapter | 2 × 2 array with edge cells passes DRC, LVS and read/write simulation |
+| M1 bitcell adapter | 2 × 2 array passes DRC, LVS and read/write simulation |
 | M2 leaf cells | Each passes DRC, LVS and its own testbench |
 | M3 small macro | 16 words × 8 bits works end to end after extraction |
 | M4 full macro | 256 × 32 passes all gates and exports all deliverables |
