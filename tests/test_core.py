@@ -47,7 +47,7 @@ def test_wordlines_leave_the_array_in_mirrored_pairs():
 
 
 @pytest.mark.parametrize("deck", ["pdk", "shuttle", "magic"])
-@pytest.mark.parametrize("rows", [4, 16])
+@pytest.mark.parametrize("rows", [4, 64])
 def test_rows_are_drc_clean(rows, deck, tmp_path):
     gds, _, layout = rows_only(tmp_path, rows)
     check = {"pdk": lambda: run_drc(gds, layout.name, TECH, tmp_path),
@@ -67,7 +67,7 @@ def test_rows_match_schematic(rows, tmp_path):
 
 
 def test_a_smaller_driver_fails_lvs(tmp_path):
-    small = replace(TECH, sizes={**TECH.sizes, "row_drive_n": [2.0, 1]})
+    small = replace(TECH, sizes={**TECH.sizes, "row_drive_n": [1.5, 3]})
     gds, spice, layout = rows_only(tmp_path, 4, small)
     assert not run_lvs(gds, layout.name, spice, TECH, tmp_path / "lvs").match
 
@@ -88,7 +88,7 @@ def test_core_matches_schematic(tmp_path):
     assert result.match
 
 
-@pytest.mark.parametrize("corner,temp,vdd", [("tt", 27, 1.8), ("ss", 100, 1.62), ("fs", -40, 1.62), ("ff", 100, 1.98)])
+@pytest.mark.parametrize("corner,temp,vdd", [("tt", 27, 1.8), ("ss", 100, 1.62), ("fs", -40, 1.62), ("fs", 100, 1.62), ("ff", 100, 1.98)])
 def test_every_word_keeps_its_own_data(corner, temp, vdd, tmp_path):
     gds, _, made = core(tmp_path, 4, 8)
     words = list(product(range(4), range(4)))
@@ -104,7 +104,7 @@ def test_every_word_keeps_its_own_data(corner, temp, vdd, tmp_path):
     assert split > 0.1
 
 
-@pytest.mark.parametrize("corner,temp,vdd", [("ss", 100, 1.62), ("ss", -40, 1.62), ("ff", -40, 1.98)])
+@pytest.mark.parametrize("corner,temp,vdd", [("ss", 100, 1.62), ("ss", -40, 1.62), ("sf", -40, 1.62), ("ff", -40, 1.98)])
 def test_the_driver_moves_a_wordline_of_128_cells(corner, temp, vdd, tmp_path):
     gds, _, made = core(tmp_path, 4, 128)
     for row, (delay, rise, fall, other) in zip((0, 3), wordline_timing(
