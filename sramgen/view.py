@@ -1,4 +1,4 @@
-"""Write every circuit of the memory with a picture of its layout and one of its transistors: python -m sramgen.view --help"""
+"""Write every circuit of the memory with a picture of its layout and its schematic: python -m sramgen.view --help"""
 import argparse
 import shutil
 import sys
@@ -17,9 +17,10 @@ from .column import build_columns
 from .flop import build_flops, flop_circuit, load_flop
 from .logic import build_logic, column_decoder, control, decoder
 from .macro import build_macro
-from .render import draw_circuit, render
+from .render import render
 from .replica import REPLICA_CELLS, build_replica
 from .row import build_rows
+from .schematic import CELLS, block_sheet, cell_sheet, memory_sheet
 from .tech import load_tech
 from .verify import ToolError
 
@@ -49,15 +50,19 @@ def write_all(t, b, flop, out: Path, rows: int, cols: int, memory_rows: int) -> 
     build_replica(b, t, rows, REPLICA_CELLS, parts, layouts / "replica.gds")
     replica_circuit(b, t, rows, REPLICA_CELLS, parts).write_spice(circuits / "replica.spice")
     build_macro(b, t, flop, memory_rows, cols, REPLICA_CELLS, parts, layouts / "memory.gds")
-    macro_circuit(b, t, flop, memory_rows, cols, REPLICA_CELLS, parts).write_spice(circuits / "memory.spice")
+    memory = macro_circuit(b, t, flop, memory_rows, cols, REPLICA_CELLS, parts)
+    memory.write_spice(circuits / "memory.spice")
+    memory_sheet(memory, core_circuit(b, t, memory_rows, cols, parts)).save(circuits / "memory.png")
     shutil.rmtree(parts)
 
     names = ["columns", "rows", "flops", *(block.name for block in blocks), "core", "replica", "memory"]
     for name in names:
         render(layouts / f"{name}.gds", layouts / f"{name}.png", t, out / "render")
     shutil.rmtree(out / "render")
-    for name in ("precharge", "mux", "sense", "hold", "write", "row_nand", "row_drive", *(block.name for block in blocks)):
-        draw_circuit(circuits / f"{name}.spice", name, circuits / f"{name}.png")
+    for name in CELLS:
+        cell_sheet(circuits / f"{name}.spice", name).save(circuits / f"{name}.png")
+    for block in blocks:
+        block_sheet(block).save(circuits / f"{block.name}.png")
     return names
 
 

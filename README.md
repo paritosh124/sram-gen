@@ -25,7 +25,8 @@ Without a local container, open a run on the Actions tab and download its artifa
 | A layout | `layout/*.png` | Any picture viewer |
 | A layout, with layers and zoom | `layout/*.gds`, then File > Load Layer Properties > `layers.lyp` | KLayout |
 | The complete memory | `layout/memory.gds` or `.png` | KLayout, any picture viewer |
-| The transistors of a circuit | `circuit/*.png`, or the netlist `circuit/*.spice` | Any picture viewer, a text editor |
+| The blocks of the memory and how they are wired | `circuit/memory.png` | Any picture viewer |
+| The schematic of a circuit | `circuit/*.png`, or the netlist `circuit/*.spice` | Any picture viewer, a text editor |
 | Waveforms of the array | `waves.png` in the `array` artifact | Any picture viewer |
 | Waveforms, with zoom | `sim/waves.raw` in the `array` artifact, then `plot v(bl_0) v(br_0)` | ngspice |
 

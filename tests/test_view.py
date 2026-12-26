@@ -21,6 +21,6 @@ def test_every_circuit_gets_a_layout_and_a_picture(tmp_path):
     for name in ("columns", "rows", "flops", "row_low", "row_high", "column_decoder", "control", "core"):
         assert (tmp_path / f"layout/{name}.gds").stat().st_size > 0 and (tmp_path / f"layout/{name}.png").stat().st_size > 0
         assert (tmp_path / f"circuit/{name}.spice").stat().st_size > 0
-    for name in ("precharge", "mux", "sense", "write", "row_nand", "row_drive", "control"):
+    for name in ("precharge", "mux", "sense", "hold", "write", "row_nand", "row_drive", "row_low", "column_decoder", "control", "memory"):
         assert (tmp_path / f"circuit/{name}.png").stat().st_size > 0
     assert (tmp_path / "layout/layers.lyp").stat().st_size > 0

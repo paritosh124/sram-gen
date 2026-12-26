@@ -30,6 +30,11 @@ class Circuit:
             raise ValueError(f"{inst}: {cell} has {count} ports, got {len(nets)} nets")
         self._instances.append((inst, cell, list(nets)))
 
+    @property
+    def instances(self) -> list:
+        """(name, cell, nets) of each instance."""
+        return list(self._instances)
+
     def _used(self) -> list:
         """Instantiated cells and every registered cell below them."""
         used, queue = {}, [cell for _, cell, _ in self._instances]
