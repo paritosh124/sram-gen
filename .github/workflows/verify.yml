@@ -20,4 +20,4 @@ jobs:
       - name: Test in container
         run: |
           docker run --rm -v "$PWD:/work" -w /work --user root -e PDK=sky130A \
-            "$(cat env/image.txt)" --skip bash -lc 'python3 tools/fetch_bitcells.py && pytest -v -p no:cacheprovider'
+            "$(cat env/image.txt)" --skip bash -lc 'python3 tools/fetch_bitcells.py && pytest -v -rP -p no:cacheprovider'
