@@ -5,6 +5,9 @@ from sramgen.characterize_macro import expected_reads, operate_macro
 from test_macro import TECH, build
 
 PERIOD = 20  # ns, the 50 MHz of the design
+# Largest dip of a supply inside the memory that is allowed, as a part of the supply. All current enters through one strap here, while a chip
+# joins all of them, so this is the worst way to connect the memory.
+DROP = 0.08
 
 
 def program(rows) -> list:
@@ -46,4 +49,4 @@ def test_memory_returns_what_was_written(rows, corner, temp, vdd, wires, tmp_pat
         if word is not None:
             assert bits == [word >> i & 1 for i in range(2)], kind
     assert 0 < m["delay"] < PERIOD / 2
-    assert (m["drop"] is not None) == (wires == "resistance") and (m["drop"] or 0) < 0.05 * vdd
+    assert (m["drop"] is not None) == (wires == "resistance") and (m["drop"] or 0) < DROP * vdd
