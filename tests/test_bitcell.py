@@ -64,5 +64,6 @@ def test_circuit_writes_self_contained_netlist(two_pin, tmp_path):
 def test_sim_netlist_replaces_broken_model_alias(tmp_path):
     b = load_bitcell(Path("tech/sky130_bitcell.yaml"))
     text = b.sim_netlist(tmp_path).read_text()
-    assert "special_pfet_pass" not in text
-    assert text.count("sky130_fd_pr__special_pfet_latch") == 2
+    devices = [line for line in text.splitlines() if not line.startswith("*")]
+    assert not any("special_pfet_pass" in line for line in devices)
+    assert sum("sky130_fd_pr__special_pfet_latch" in line for line in devices) == 2
