@@ -23,7 +23,7 @@ def test_builds_and_checks_an_array(tmp_path):
 def test_a_bad_array_fails(tmp_path):
     (tmp_path / "tech").mkdir()
     text = (REPO / "tech/sky130_bitcell.yaml").read_text()
-    text = text.replace("root: ", f"root: {REPO}/").replace("mirror_x: true", "mirror_x: false")
+    text = text.replace("root: ", f"root: {REPO}/").replace("lower: 1.58", "lower: 2.2")
     (tmp_path / "tech/cell.yaml").write_text(text)
     run = sramgen(tmp_path / "out", bitcell=tmp_path / "tech/cell.yaml")
     print(run.stdout, run.stderr)

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from sramgen.bitcell import load_bitcell
+from sramgen.bitcell import Axis, load_bitcell
 from sramgen.netlist import Circuit
 from tools.fetch_bitcells import verify
 
@@ -15,9 +15,14 @@ FILES = Path("third_party/bitcells")
 
 def test_bitcell():
     b = load_bitcell(Path("tech/sky130_bitcell.yaml"))
-    assert (b.pitch_x, b.pitch_y) == (3.12, 1.975)
-    assert b.ports == ["BL0", "BR0", "BL1", "BR1", "WL0", "WL1", "VDD", "GND"]
-    assert b.gds.is_file() and b.spice.is_file() and b.lvs_spice.is_file()
+    assert b.ports == ["BL", "BR", "VGND", "VPWR", "VPB", "VNB", "WL"]
+    assert (b.columns.sizes["even"], b.rows.sizes["lower"]) == (1.2, 1.58)
+
+
+def test_no_cell_is_refused_by_the_shuttle_precheck():
+    """ChipFoundry's precheck rejects a sky130 layout holding any cell named like an OpenRAM cell."""
+    b = load_bitcell(Path("tech/sky130_bitcell.yaml"))
+    assert not [c.name for c in b.cells.values() if "openram" in c.name.lower() or c.name.startswith("sky130_sram_")]
 
 
 def test_unaltered_files_pass():
@@ -64,7 +69,7 @@ def test_circuit_writes_self_contained_netlist(two_pin, tmp_path):
 
 def test_netlists_replace_broken_model_alias(tmp_path):
     b = load_bitcell(Path("tech/sky130_bitcell.yaml"))
-    for path in (b.sim_netlist(tmp_path), b.lvs_netlist(tmp_path)):
+    for path in (b.sim_netlist(tmp_path), b.lvs_netlist(tmp_path, b.cells["opt1"])):
         devices = [line for line in path.read_text().splitlines() if not line.startswith("*")]
         assert not any("special_pfet_pass" in line for line in devices)
         assert any("sky130_fd_pr__special_pfet_latch" in line for line in devices)
@@ -73,7 +78,7 @@ def test_netlists_replace_broken_model_alias(tmp_path):
 def test_lvs_netlist_uses_the_extractor_units(tmp_path):
     """Magic writes widths and lengths as plain micrometres; a `u` suffix would scale them again."""
     b = load_bitcell(Path("tech/sky130_bitcell.yaml"))
-    for cell in [b, *b.end_rows]:
+    for cell in (c for c in b.cells.values() if c.lvs_spice):
         text = b.lvs_netlist(tmp_path, cell).read_text()
         assert not re.search(r"\b[wl]=[\d.]+u\b", text, re.I), cell.name
 
@@ -81,7 +86,7 @@ def test_lvs_netlist_uses_the_extractor_units(tmp_path):
 def test_unused_lvs_correction_raises(tmp_path):
     b = replace(load_bitcell(Path("tech/sky130_bitcell.yaml")), lvs_corrections={"no such text": "x"})
     with pytest.raises(ValueError, match="no such text"):
-        b.lvs_netlist(tmp_path)
+        b.lvs_netlist(tmp_path, b.cells["opt1"])
 
 
 def test_circuit_keeps_nested_cells_and_continued_headers(tmp_path):
@@ -99,7 +104,7 @@ def test_circuit_keeps_nested_cells_and_continued_headers(tmp_path):
 
 def test_every_cell_file_has_a_pinned_hash():
     b = load_bitcell(Path("tech/sky130_bitcell.yaml"))
-    used = {b.gds, b.spice, b.lvs_spice, *(f for e in b.end_rows for f in (e.gds, e.lvs_spice))}
+    used = {b.spice, *(f for c in b.cells.values() for f in (c.gds, c.lvs_spice) if f)}
     pinned = {(FILES / line.split()[1]).resolve() for line in MANIFEST.read_text().splitlines()}
     assert {f.resolve() for f in used} <= pinned
 
@@ -113,6 +118,31 @@ def test_empty_manifest_fails(tmp_path):
 def test_port_without_a_role_is_named(tmp_path):
     (tmp_path / "tech").mkdir()
     path = tmp_path / "tech/cell.yaml"
-    path.write_text(Path("tech/sky130_bitcell.yaml").read_text().replace("power: [VDD]", "power: []"))
-    with pytest.raises(ValueError, match="VDD"):
+    path.write_text(Path("tech/sky130_bitcell.yaml").read_text().replace("  VPB: power\n", ""))
+    with pytest.raises(ValueError, match="VPB"):
         load_bitcell(path)
+
+
+@pytest.mark.parametrize("old,new,message", [
+    ("wlstrap R0", "nosuch R0", "nosuch"),
+    ("wlstrap R0", "wlstrap R45", "R45"),
+    ("  bottom: [", "  nowhere: [", "nowhere|bottom"),
+])
+def test_bad_tile_is_named(old, new, message, tmp_path):
+    (tmp_path / "tech").mkdir()
+    path = tmp_path / "tech/cell.yaml"
+    text = Path("tech/sky130_bitcell.yaml").read_text()
+    assert old in text
+    path.write_text(text.replace(old, new))
+    with pytest.raises(ValueError, match=message):
+        load_bitcell(path)
+
+
+def test_axis_places_edges_repeats_and_gaps():
+    axis = Axis(sizes={"l": 1.0, "a": 2.0, "s": 0.5, "b": 2.0, "g": 0.25, "r": 1.0}, first=["l"],
+                repeat=["a", "s", "b"], between=["g"], last=["r"], bits=["a", "b"])
+    assert axis.sequence("cols", 4) == [("l", 0, None), ("a", 1, 0), ("s", 3, None), ("b", 3.5, 1), ("g", 5.5, None),
+                                        ("a", 5.75, 2), ("s", 7.75, None), ("b", 8.25, 3), ("r", 10.25, None)]
+    assert axis.length("cols", 4) == 11.25
+    with pytest.raises(ValueError, match="cols"):
+        axis.sequence("cols", 3)

@@ -167,8 +167,9 @@ def test_tool_that_hangs_raises(tmp_path):
     ("Final result: \nCircuits match uniquely.\nProperty errors were found.\n", False),
     ("Final result: \nCircuits match uniquely.\n.\nThe following cells had property errors:\n inv\n", False),
     ("Cells failed matching, or top level cell failed pin matching.\nFinal result: \nCircuits match uniquely.\n", False),
-    ("Circuit a and b are treated as black boxes\nFinal result: \nCircuits match uniquely.\n", False),
+    ("Circuit 1 cell pdk__nfet and Circuit 2 cell pdk__nfet are black boxes.\nFinal result: \nCircuits match uniquely.\n", True),
+    ("Circuit 1 cell latch and Circuit 2 cell latch are black boxes.\nFinal result: \nCircuits match uniquely.\n", False),
     ("Final result: \nNetlists do not match.\n", False),
 ])
 def test_only_a_clean_report_is_a_match(report, match):
-    assert is_match(report) is match
+    assert is_match(report, device_prefix="pdk__") is match
