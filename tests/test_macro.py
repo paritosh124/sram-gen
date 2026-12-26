@@ -1,4 +1,5 @@
 """The complete memory: small, with the full number of rows, and with more columns."""
+import re
 from collections import Counter, defaultdict
 from math import floor
 from pathlib import Path
@@ -37,32 +38,44 @@ def test_macro_is_drc_clean(rows, cols, deck, tmp_path):
 
 
 def test_magic_finds_nothing_beyond_the_foundry_arrays(tmp_path):
-    """Magic does not accept the foundry's cells. What it also reports about each array alone is left out, and what it draws
-    just outside of one: in the foundry's corner cell the core marker ends 0.13 um before the local interconnect does. Magic
-    takes that last strip for a wire of its own that is too narrow, and draws the error 40 nm across the edge of the cell."""
+    """Magic does not accept the foundry's cells. Inside the two arrays the macro draws only vias and wires from the second
+    via up, so there an error on a lower layer is the foundry's. So is one on an upper layer that the array has alone too.
+
+    The arrays end 50 nm late here: in the foundry's corner cell the core marker ends 0.13 um before the local interconnect
+    does. Magic takes that last strip for a wire of its own that is too narrow, and draws the error 40 nm outside the cell."""
     gds, _, made = build(tmp_path, 16)
-    x, y = next(ref for ref in next(c for c in gdstk.read_gds(gds).cells if c.name == made.name).references
-                if ref.cell.name.startswith("replica_")).origin
-    known, strips = defaultdict(list), []  # rule and square micrometre -> boxes, because Magic cuts them up differently
+    top = next(c for c in gdstk.read_gds(gds).cells if c.name == made.name)
+    x, y = next(ref for ref in top.references if ref.cell.name.startswith("replica_")).origin
+    boxes, known = [], defaultdict(list)  # known: rule and square micrometre -> boxes, as Magic cuts them up differently
     for name, dx, dy in (("array", 0, 0), ("replica_array", x, y)):
         cell = next(c for c in gdstk.read_gds(tmp_path / f"{name}.gds").cells if c.name.startswith("array_"))
-        alone = run_magic_drc(tmp_path / f"{name}.gds", cell.name, TECH, tmp_path / name).violations
-        for v in alone:
+        (x0, y0), (x1, y1) = cell.bounding_box()
+        boxes.append((x0 + dx, y0 + dy, x1 + dx, y1 + dy))
+        for v in run_magic_drc(tmp_path / f"{name}.gds", cell.name, TECH, tmp_path / name).violations:
             x0, y0, x1, y1 = box = tuple(p + (dx, dy)[i % 2] for i, p in enumerate(v.bbox))
             for i in range(floor(x0), floor(x1) + 1):
                 for j in range(floor(y0), floor(y1) + 1):
                     known[v.rule, i, j].append(box)
-        strips += [side + dx for side in (cell.bounding_box()[0][0], cell.bounding_box()[1][0])]
-    found = run_magic_drc(gds, made.name, TECH, tmp_path / "magic").violations
 
-    def also_alone(v):
+    drawn = set()
+    for polygon in top.polygons:
+        low, high = polygon.bounding_box()
+        if any(low[0] < x1 and high[0] > x0 and low[1] < y1 and high[1] > y0 for x0, y0, x1, y1 in boxes):
+            drawn.add((polygon.layer, polygon.datatype))
+    names = {tuple(number): name for name, number in TECH.layers.items()}
+    assert {names[layer] for layer in drawn} <= {"via2", "wire3", "via3", "wire4", "wire4_pin", "deep_well"}
+
+    def foundry(v):
+        inside = any(x0 - 0.05 <= v.bbox[0] and v.bbox[2] <= x1 + 0.05 and y0 - 0.05 <= v.bbox[1] and v.bbox[3] <= y1 + 0.05
+                     for x0, y0, x1, y1 in boxes)
         x, y = (v.bbox[0] + v.bbox[2]) / 2, (v.bbox[1] + v.bbox[3]) / 2
-        return any(x0 - 0.001 < x < x1 + 0.001 and y0 - 0.001 < y < y1 + 0.001 for x0, y0, x1, y1 in known[v.rule, floor(x), floor(y)])
+        alone = any(x0 - 0.001 < x < x1 + 0.001 and y0 - 0.001 < y < y1 + 0.001 for x0, y0, x1, y1 in known[v.rule, floor(x), floor(y)])
+        return inside and (alone or not re.search(r"(metal|met|via)[2-5]|dnwell|deep", v.rule, re.I))
 
-    outside = lambda v: v.rule.startswith("Local interconnect width") and any(
-        side - 0.05 < v.bbox[0] and v.bbox[2] < side + 0.05 for side in strips)
-    ours = [v for v in found if not also_alone(v) and not outside(v)]
+    found = run_magic_drc(gds, made.name, TECH, tmp_path / "magic").violations
+    ours = [v for v in found if not foundry(v)]
     print("magic", len(found), len(ours), Counter(v.rule for v in ours), [(v.rule, v.bbox) for v in ours[:12]])
+    print("magic rules in the arrays", Counter(v.rule for v in found if foundry(v)).most_common(60))
     assert not ours
 
 
