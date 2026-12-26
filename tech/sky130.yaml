@@ -63,6 +63,7 @@ rules:
   local_contact_end: 0.08         # li.5
   local_via_size: 0.17            # ct.1
   rail_width: 0.48                # chosen, not a rule
+  strap_width: 0.3                # chosen, not a rule
   wire1_width: 0.14               # m1.1
   wire1_space: 0.14               # m1.2
   wire1_area: 0.083               # m1.6
@@ -73,3 +74,20 @@ rules:
   wire2_width: 0.14               # m2.1
   wire2_via1: 0.055               # m2.4
   wire2_via1_end: 0.085           # m2.5
+
+# Transistor sizes of the periphery, chosen by simulation: width, then number in parallel, then length if not the shortest
+sizes:
+  precharge: [1.0, 1]
+  mux_n: [1.5, 1]
+  mux_p: [1.5, 1]
+  sense_n: [2.0, 1, 0.25]       # the pair whose mismatch sets the offset
+  sense_p: [1.0, 1]
+  sense_pass: [1.0, 1]
+  sense_tail: [2.0, 2]
+  sense_out_n: [0.65, 1]
+  sense_out_p: [1.0, 1]
+  write_pull: [2.0, 2]
+  write_nor_n: [0.65, 1]
+  write_nor_p: [1.8, 1]
+  write_inv_n: [0.65, 1]
+  write_inv_p: [1.0, 1]

@@ -4,7 +4,7 @@ from pathlib import Path
 import gdstk
 import pytest
 
-from sramgen.cell import Device, Port, draw, fingers
+from sramgen.cell import Device, Port, add_pins, draw, fingers
 from sramgen.netlist import write_transistors
 from sramgen.tech import load_tech
 from sramgen.verify import run_drc, run_lvs, run_magic_drc
@@ -37,6 +37,7 @@ CELLS = {
 def build(name, tmp_path, cell=None):
     top, bottom, ports, transistors = cell or CELLS[name]
     layout = draw(name, top, bottom, TECH, ports=ports)
+    add_pins(layout.cell, layout.pins, TECH)
     lib = gdstk.Library()
     lib.add(layout.cell)
     lib.write_gds(tmp_path / "cell.gds")
@@ -62,6 +63,16 @@ def test_cell_matches_schematic(name, tmp_path):
     result = run_lvs(gds, name, spice, TECH, tmp_path / "lvs")
     print(result.log.read_text()[-2500:])
     assert result.match
+
+
+def test_a_cell_too_wide_for_its_place_is_named():
+    with pytest.raises(ValueError, match="big needs 3.49"):
+        draw("big", [], fingers("a", "gnd", "y", 1, 4), TECH, span=(-0.5, 2.5))
+
+
+def test_a_wire_into_the_next_cell_is_named():
+    with pytest.raises(ValueError, match="wire of y"):
+        draw("wide", [], [Device("a", "gnd", "y", 1)], TECH, ports={"y": Port(2.4)}, span=(-0.5, 2.5))
 
 
 def test_a_wrong_gate_fails_lvs(tmp_path):

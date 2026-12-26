@@ -64,3 +64,20 @@ def build_array(b, rows: int, cols: int, out_gds: Path) -> ArrayLayout:
     out.add(top, *(cell for cell, _ in loaded.values()))
     out.write_gds(out_gds)
     return ArrayLayout(top.name, (0, 0, b.columns.length("cols", cols), b.rows.length("rows", rows)), pins)
+
+
+def bitline_positions(b, cols: int) -> tuple:
+    """x of the bitlines of the first `cols` columns, from the left edge of the first one, and the pitch of such groups."""
+    order = {name: i for i, name in enumerate(b.columns.sizes)}
+    found, edges = {}, {}
+    for name, x0, col in b.columns.sequence("cols", 2 * cols):
+        if col is None:
+            continue
+        edges[col] = x0
+        key, orientation = b.tiles[b.rows.bits[0]][order[name]]
+        for label, _ in _load(b.cells[key], b.roles, b.pin_layers)[1]:
+            if b.roles[label.text] in ("bitline", "bitline_bar"):
+                x = label.origin[0]
+                found.setdefault(net_name(b, label.text, 0, col),
+                                 x0 + (b.columns.sizes[name] - x if orientation in ("MY", "R180") else x))
+    return {net: round(x - edges[0], 6) for net, x in found.items() if int(net[3:]) < cols}, edges[cols] - edges[0]

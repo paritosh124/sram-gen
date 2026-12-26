@@ -35,7 +35,10 @@ class CellLayout:
     cell: gdstk.Cell
     bottom: float
     top: float
-    tracks: dict  # net -> y of its horizontal wire
+    left: float
+    right: float
+    pins: dict  # net -> a point on a horizontal wire of it
+    rails: dict  # supply -> y of the middle of its rail
 
 
 def fingers(gate: str, left: str, right: str, width: float, number: int, length: float = None) -> list:
@@ -89,10 +92,22 @@ def _tracks(spans: dict, below: dict, spacing: float) -> list:
     return tracks
 
 
-def draw(name: str, top: list, bottom: list, t, supplies: tuple = ("vdd", "gnd"), ports: dict = None) -> CellLayout:
+def add_pins(cell: gdstk.Cell, pins: dict, t) -> None:
+    """Name nets of a finished cell. Only its own level may carry names, or the parts of a net would clash."""
+    half = t.rules["wire1_width"] / 2
+    for net, (x, y) in pins.items():
+        layer, texttype = t.layers["wire1_label"]
+        cell.add(gdstk.Label(net, (x, y), layer=layer, texttype=texttype))
+        layer, datatype = t.layers["wire1_pin"]
+        cell.add(gdstk.rectangle((x - half, y - half), (x + half, y + half), layer=layer, datatype=datatype))
+
+
+def draw(name: str, top: list, bottom: list, t, supplies: tuple = ("vdd", "gnd"), ports: dict = None,
+         span: tuple = None, through: tuple = ()) -> CellLayout:
     """`top` and `bottom` list the PFETs and NFETs from left to right. `ports` maps nets to a Port, or to None for a net
-    that only gets a label."""
-    r, ports = t.rules, ports or {}
+    that only gets a label. `span` is the left and right edge of the cell, for cells that abut; the first contact column
+    is at 0. The wires of the nets in `through` run from edge to edge, to join those of the neighbours."""
+    r, ports = t.rules, dict.fromkeys(through) | (ports or {})
     cell = gdstk.Cell(name)
 
     def box(layer, x0, y0, x1, y1):
@@ -102,11 +117,7 @@ def draw(name: str, top: list, bottom: list, t, supplies: tuple = ("vdd", "gnd")
     def square(layer, x, y, size):
         box(layer, x - size / 2, y - size / 2, x + size / 2, y + size / 2)
 
-    def label(net, x, y):
-        cell.add(gdstk.Label(net, (snap(x), snap(y)), layer=t.layers["wire1_label"][0],
-                             texttype=t.layers["wire1_label"][1]))
-        square("wire1_pin", snap(x), snap(y), r["wire1_width"])
-
+    pins = {}
     for device in [d for d in (*top, *bottom) if d]:
         if device.width < r["gate_min_width"] or (device.length or r["gate_length"]) < r["gate_length"]:
             raise ValueError(f"{name}: transistor {device.gate} is smaller than the process allows")
@@ -122,7 +133,10 @@ def draw(name: str, top: list, bottom: list, t, supplies: tuple = ("vdd", "gnd")
 
     rows = {side: _place(devices) for side, devices in (("top", top), ("bottom", bottom)) if any(devices)}
     last = max(contacts[-1][0] for contacts, _, _ in rows.values()) * pitch
-    edge = snap(size / 2 + r["tap_contact_end"] + r["tap_edge"])  # the rails, wells and implants reach this far beyond the outer contact columns
+    edge = snap(size / 2 + r["tap_contact_end"] + r["tap_edge"])  # needed beyond the outer contact columns
+    x0, x1 = span or (-edge, last + edge)
+    if x0 > -edge + 1e-9 or x1 < last + edge - 1e-9:
+        raise ValueError(f"{name} needs {last + 2 * edge:g} from {-edge:g}, but its place is {x0:g} to {x1:g}")
 
     # Which nets meet in the channel, and in which column
     supply = {"top": supplies[0], "bottom": supplies[1]}
@@ -149,6 +163,10 @@ def draw(name: str, top: list, bottom: list, t, supplies: tuple = ("vdd", "gnd")
     for net, used in columns.items():
         x = [column * pitch for column in used] + ([ports[net].x] if ports.get(net) else [])
         low, high = min(x) - reach, max(x) + reach
+        if net in through:
+            low, high = x0, x1
+        elif span and (low < x0 + r["wire1_space"] / 2 - 1e-9 or high > x1 - r["wire1_space"] / 2 + 1e-9):
+            raise ValueError(f"{name}: the wire of {net} reaches into the next cell")
         missing = r["wire1_area"] / wire - (high - low)
         if missing > 0:
             low, high = low - missing / 2 - GRID, high + missing / 2 + GRID
@@ -179,9 +197,10 @@ def draw(name: str, top: list, bottom: list, t, supplies: tuple = ("vdd", "gnd")
     y_track = {net: snap(first + i * step) for i, track in enumerate(tracks) for net in track}
     rail = {"bottom": 0.0, "top": snap(final + pad["top"] + height["top"] + away) if "top" in rows else None}
     half = max(tap, strap, r["rail_width"] / 2)
-    low = -half if "bottom" in rows else first - wire / 2 - r["wire1_space"] / 2
-    high = rail["top"] + half if "top" in rows else final + wire / 2 + r["wire1_space"] / 2
-    x0, x1 = -edge, last + edge
+    # Each edge leaves half the space that wires need; the well ends at the edge, to join the one of the next cell
+    margin = max(half + r["wire1_space"] / 2, tap + r["well_diffusion"])
+    low = -margin if "bottom" in rows else first - wire / 2 - r["wire1_space"] / 2
+    high = rail["top"] + margin if "top" in rows else final + wire / 2 + r["wire1_space"] / 2
 
     for side, (contacts, gates, islands) in rows.items():
         sign = 1 if side == "bottom" else -1  # towards the channel
@@ -232,7 +251,7 @@ def draw(name: str, top: list, bottom: list, t, supplies: tuple = ("vdd", "gnd")
                 square("local_via", i * pitch, here, r["local_via_size"])
         box("local", -strap, here - strap, last + strap, here + strap)
         box("wire1", x0, here - half, x1, here + half)
-        label(supply[side], 0, here)
+        pins[supply[side]] = (0, here)
         middle = here + sign * (tap + (away - tap) / 2)
         own, other = ("n_implant", "p_implant") if side == "bottom" else ("p_implant", "n_implant")
         beyond = here - sign * (tap + r["implant_diffusion"])
@@ -240,7 +259,7 @@ def draw(name: str, top: list, bottom: list, t, supplies: tuple = ("vdd", "gnd")
         channel = inner + sign * r["implant_diffusion"]
         box(own, x0, min(channel, middle), x1, max(channel, middle))
         if side == "top":
-            box("n_well", x0, inner - r["well_diffusion"], x1, here + tap + r["well_diffusion"])
+            box("n_well", x0, inner - r["well_diffusion"], x1, high)
 
     for net, (left, right) in spans.items():
         y = y_track[net]
@@ -249,11 +268,12 @@ def draw(name: str, top: list, bottom: list, t, supplies: tuple = ("vdd", "gnd")
             square("local_via", column * pitch, y, r["local_via_size"])
         port = ports.get(net)
         if net in ports:
-            label(net, (left + right) / 2, y)
+            pins[net] = (snap((left + right) / 2), y)
         if port:
             square("via1", port.x, y, r["via1_size"])
             side, tip = r["via1_size"] / 2 + r["wire2_via1"], r["via1_size"] / 2 + r["wire2_via1_end"]
             box("wire2", port.x - side, y - tip, port.x + side, y + tip)
             box("wire2", port.x - r["wire2_width"] / 2, low if port.down else y,
                 port.x + r["wire2_width"] / 2, high if port.up else y)
-    return CellLayout(cell, snap(low), snap(high), y_track)
+    return CellLayout(cell, snap(low), snap(high), snap(x0), snap(x1), pins,
+                      {supply[side]: rail[side] for side in rows})

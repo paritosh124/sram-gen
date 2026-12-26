@@ -4,7 +4,7 @@ Netlist: extracted from the layout with parasitic capacitance, without wire resi
 """
 from .interface import net_name
 from .verify import ToolError, run_sim
-from .verify.lvs import extract
+from .verify.lvs import extract, subcircuit_ports
 
 SLOT = 10.0  # ns per operation: precharge 0-2, write drivers 2.3-7, wordline 3-6
 SENSE = 4.1  # ns into the slot, 1 ns after the wordline is up
@@ -18,15 +18,6 @@ def _pwl(windows, high=1) -> str:
     for start, stop in windows:
         points += [f"{start:g}n 0", f"{start + 0.1:g}n {high}", f"{stop:g}n {high}", f"{stop + 0.1:g}n 0"]
     return f"pwl({' '.join(points)})"
-
-
-def _ports(netlist, top: str) -> list:
-    text = netlist.read_text().replace("\n+", " ")
-    for line in text.splitlines():
-        words = line.split()
-        if len(words) > 2 and words[0].lower() == ".subckt" and words[1] == top:
-            return [w.lower() for w in words[2:]]
-    raise ToolError(f"{netlist}: no subcircuit {top}")
 
 
 def _expect(ports: list, names: set) -> None:
@@ -43,7 +34,7 @@ def _header(t, netlist, corner, temp, vdd) -> list:
 def bitline_load(t, gds, top: str, workdir, corner, temp, vdd) -> float:
     """Capacitance in farads of bitline 0 at the supply voltage, with every wordline low."""
     netlist = extract(gds, top, t, workdir, capacitance=True)
-    ports = _ports(netlist, top)
+    ports = subcircuit_ports(netlist, top)
     lines = _header(t, netlist, corner, temp, vdd)
     lines += [f"v{port} {port} 0 {vdd if port.startswith('b') else 0}" for port in ports
               if port not in (*HIGH, *LOW, "bl_0")]
@@ -61,7 +52,7 @@ def operate(b, t, gds, top: str, rows: int, cols: int, operations: list, workdir
     Columns left out of a write are precharged and then float, like unselected columns behind a column mux.
     """
     netlist = extract(gds, top, t, workdir, capacitance=True)
-    ports = _ports(netlist, top)
+    ports = subcircuit_ports(netlist, top)
     _expect(ports, {net_name(b, port, row, col) for port in b.ports for row in range(rows) for col in range(cols)})
     starts = [i * SLOT + 1 for i in range(len(operations))]
     lines = _header(t, netlist, corner, temp, vdd) + [".model sw sw(vt=0.5 vh=0.1 ron=200 roff=1g)"]

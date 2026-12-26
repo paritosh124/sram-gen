@@ -1,0 +1,96 @@
+"""Write and read bitcells through the column circuits, and the offset of the sense amplifier."""
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+
+from .characterize_array import _pwl
+from .verify import run_sim
+from .verify.common import make_dir
+from .verify.lvs import extract, subcircuit_ports
+from .verify.sim import run_control
+
+SLOT = 16  # ns for one operation: precharge until 5, then access
+OPEN, CLOSE = 5, 9
+OUT_LOAD_FF = 10
+
+
+def operate_columns(b, t, gds, top: str, operations: list, initial: list, sense_ns: float, workdir, corner, temp, vdd):
+    """Run ("write", column, bit) and ("read", column) in order on one group and a row of four cells holding `initial`.
+
+    Netlist: column circuits extracted with capacitance, cells from their schematic, and the full load of a bitline
+    added to each. The sense amplifier fires `sense_ns` after the wordline rises. Returns for each write the lower
+    bitline at its end in volts, for each read (bit, bitline difference in volts when the amplifier fires).
+    """
+    workdir = make_dir(workdir)
+    netlist = extract(gds, top, t, workdir, capacitance=True)
+    ports = subcircuit_ports(netlist, top)
+    lines = ["columns", f'.lib "{t.pdk_path(t.model_lib)}" {corner}', f'.include "{netlist}"',
+             f'.include "{b.sim_netlist(workdir)}"', f".temp {temp}", f"vdd vdd 0 {vdd}"]
+    starts = [i * SLOT for i in range(len(operations))]
+
+    def drive(net, pulses, inverted=False):
+        lines.append(f"v{net} {net}_on 0 {_pwl(sorted(pulses), vdd)}")
+        lines.append(f"e{net} {net} 0 vdd {net}_on 1" if inverted else f"e{net} {net} 0 {net}_on 0 1")
+
+    drive("wl", [(s + OPEN, s + CLOSE) for s in starts])
+    for net in ("pre_b", "pre_d_b"):
+        drive(net, [(s + 0.5, s + OPEN - 0.5) for s in starts], inverted=True)
+    drive("we_b", [(s + OPEN, s + CLOSE) for s, op in zip(starts, operations) if op[0] == "write"], inverted=True)
+    drive("din_0", [(s + 1, s + SLOT - 1) for s, op in zip(starts, operations) if op[0] == "write" and op[2]])
+    drive("se", [(s + OPEN + sense_ns, s + CLOSE + 1) for s, op in zip(starts, operations) if op[0] == "read"])
+    start_values = []
+    for c in range(4):
+        used = [(s + OPEN - 0.2, s + CLOSE) for s, op in zip(starts, operations) if op[1] == c]
+        drive(f"sel_{c}", used)
+        drive(f"sel_{c}_b", used, inverted=True)
+        nets = {"power": "vdd", "well_power": "vdd", "ground": "0", "well_ground": "0", "wordline": "wl",
+                "bitline": f"bl_{c}", "bitline_bar": f"br_{c}"}
+        lines.append(f"xcell{c} {' '.join(nets[b.roles[port]] for port in b.ports)} {b.name}")
+        lines += [f"c{side}{c} {side}_{c} 0 {b.bitline_load_ff}f" for side in ("bl", "br")]
+        for node, value in zip(b.storage, (initial[c], 1 - initial[c])):
+            start_values.append(f"v(xcell{c}.{node})={vdd * value}")
+    lines += [f"cout out_0 0 {OUT_LOAD_FF}f", f"xcolumns {' '.join(ports)} {top}", ".ic " + " ".join(start_values)]
+    measures = []
+    for i, (s, op) in enumerate(zip(starts, operations)):
+        at = s + (CLOSE - 0.05 if op[0] == "write" else OPEN + sense_ns)
+        measures += [f".meas tran {side}_{i} find v({side}_{op[1]}) at={at:g}n" for side in ("bl", "br")]
+        if op[0] == "read":
+            measures.append(f".meas tran out_{i} find v(out_0) at={at + 1:g}n")
+    lines += [f".tran 20p {len(operations) * SLOT}n", *measures, ".end"]
+    m = run_sim("\n".join(lines) + "\n", workdir)
+
+    results = []
+    for i, op in enumerate(operations):
+        if op[0] == "write":
+            results.append(min(m[f"bl_{i}"], m[f"br_{i}"]))
+        else:
+            level = m[f"out_{i}"] / vdd
+            results.append((1 if level > 0.9 else 0 if level < 0.1 else None, m[f"bl_{i}"] - m[f"br_{i}"]))
+    return results
+
+
+def sense_offsets(t, circuit, corner, temp, vdd, samples: int, workdir, jobs: int = 4, limit=0.06, step=0.005):
+    """Input difference in volts at which each of `samples` sense amplifiers changes its mind, with random mismatch.
+
+    Netlist: `circuit`, a file with the schematic `sense`. One data line stays at the supply, as in a read.
+    """
+    inputs = np.arange(-limit, limit + step / 2, step)
+    period = 4  # ns: the latch follows for 2, decides for 1.5
+
+    def run(job):
+        count = len(range(job, samples, jobs))
+        lines = ["sense offset", f".option seed={job + 1}", f'.lib "{t.pdk_path(t.model_lib)}" {t.mismatch.format(corner=corner)}',
+                 f'.include "{circuit}"', f".temp {temp}", f"vdd vdd 0 {vdd}",
+                 f"vse se 0 {_pwl([(i * period + 2, i * period + 3.5) for i in range(len(inputs))], vdd)}"]
+        for net, level in (("dbl", np.minimum(inputs, 0)), ("dbr", -np.maximum(inputs, 0))):
+            points = [f"{at:g}n {vdd + v:g}" for i, v in enumerate(level) for at in (i * period + 0.01, (i + 1) * period)]
+            lines.append(f"v{net} {net} 0 pwl({' '.join(points)})")
+        lines += [f"xs{i} vdd se dbl dbr out{i} vdd 0 sense" for i in range(count)]
+        end = len(inputs) * period * 1e-9
+        table = run_control("\n".join(lines), [f"tran 50p {end}", "wrdata out.txt " + " ".join(f"v(out{i})" for i in range(count))],
+                            {"out.txt": end}, workdir / str(job))["out.txt"]
+        at = (np.arange(len(inputs)) * period + 3.4) * 1e-9
+        return [inputs[0] + step * ((np.interp(at, table[:, 0], out) < vdd / 2).sum() - 0.5) for out in table[:, 1:].T]
+
+    with ThreadPoolExecutor(jobs) as pool:
+        return np.array([offset for part in pool.map(run, range(jobs)) for offset in part])

@@ -41,6 +41,15 @@ ext2spice -o {{{out}}}""", tech, workdir)
     return require_file(out)
 
 
+def subcircuit_ports(netlist, top: str) -> list:
+    text = netlist.read_text().replace("\n+", " ")
+    for line in text.splitlines():
+        words = line.split()
+        if len(words) > 2 and words[0].lower() == ".subckt" and words[1] == top:
+            return [w.lower() for w in words[2:]]
+    raise ToolError(f"{netlist}: no subcircuit {top}")
+
+
 def check_capacitors(netlist: str) -> None:
     """Raise if there are none, or if the total between any two nets is negative, which no layout can have."""
     total = Counter()

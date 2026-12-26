@@ -26,6 +26,7 @@ class Tech:
     devices: dict  # n and p -> transistor model
     layers: dict  # name -> layer, datatype
     rules: dict  # name -> micrometres
+    sizes: dict  # transistor of a periphery circuit -> width, number in parallel, optional length
 
     def pdk_path(self, relative: str) -> Path:
         if "PDK_ROOT" not in os.environ:
