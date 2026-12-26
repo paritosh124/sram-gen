@@ -36,7 +36,7 @@ def _expect(ports: list, names: set) -> None:
 
 def _header(t, netlist, corner, temp, vdd) -> list:
     return ["array", f'.lib "{t.pdk_path(t.model_lib)}" {corner}', f'.include "{netlist}"', f".temp {temp}",
-            f"vdd vdd 0 {vdd}", "vgnd gnd 0 0",
+            f"vdd vdd 0 {vdd}",  # gnd is node 0 for ngspice
             f"vvpb vpb 0 {vdd}", "vvnb vnb 0 0"]  # the wells at their supplies
 
 

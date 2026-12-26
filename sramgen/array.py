@@ -13,7 +13,7 @@ class ArrayLayout:
     name: str
     bbox: tuple  # everything drawn, including overhang
     boundary: tuple  # the grid, including edge cells
-    pins: dict  # name -> (layer/texttype, x, y) of the one pin shape drawn for it
+    pins: dict  # name -> (layer/texttype, x, y) of its one pin
 
 
 def _load(cell, roles, pin_layers):
@@ -48,11 +48,11 @@ def build_array(b, rows: int, cols: int, out_gds: Path) -> ArrayLayout:
             top.add(gdstk.Reference(cell, (x, y), rotation=math.pi if flip_x else 0, x_reflection=flip_x != flip_y))
             place = lambda point: (x - point[0] if flip_x else x + point[0], y - point[1] if flip_y else y + point[1])
             for label, shape in cell_pins:
-                at = place(label.origin)
                 name = net_name(b, label.text, row, col)
-                top.add(gdstk.Label(name, at, layer=label.layer, texttype=label.texttype))
+                # One pin per net: a broken net then has a part without a name, which LVS reports.
                 if shape is not None and name not in pins:
-                    pins[name] = (f"{label.layer}/{label.texttype}", *at)
+                    pins[name] = (f"{label.layer}/{label.texttype}", *place(label.origin))
+                    top.add(gdstk.Label(name, place(label.origin), layer=label.layer, texttype=label.texttype))
                     top.add(gdstk.Polygon([place(p) for p in shape.points], shape.layer, shape.datatype))
 
     out = gdstk.Library()

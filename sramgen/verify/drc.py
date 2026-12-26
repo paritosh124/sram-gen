@@ -63,7 +63,14 @@ def run_drc(gds: Path, top: str, tech, workdir: Path, deck: Path = None) -> DrcR
     args = ["klayout", "-b", "-r", str(require_file(deck or tech.pdk_path(tech.klayout_deck)))]
     for key, value in options.items():
         args += ["-rd", f"{key}={value}"]
-    run_tool(args, workdir)
+    try:
+        run_tool(args, workdir)
+    except ToolError as exc:
+        # KLayout sometimes crashes while it shuts down its threads. A crash is no result, so start over, once.
+        if "Crash log written" not in str(exc):
+            raise
+        report.unlink(missing_ok=True)
+        run_tool(args, workdir)
     try:
         root = ElementTree.parse(require_file(report)).getroot()
     except ElementTree.ParseError as exc:

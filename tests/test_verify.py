@@ -154,6 +154,19 @@ def test_drc_never_reuses_an_old_report(body, fake_tool, drc_gds, tech, tmp_path
         run_drc(gds, "fixture", tech, tmp_path)
 
 
+def test_drc_starts_over_after_one_crash(fake_tool, drc_gds, tech, tmp_path):
+    crash = "echo 'Crash log written to x'; exit 11"
+    report = "<report-database><items></items></report-database>"
+    fake_tool("klayout", f"[ -e tried ] || {{ touch tried; {crash}; }}\necho '{report}' > drc.xml")
+    assert run_drc(drc_gds(), "fixture", tech, tmp_path / "once").violations == []
+
+
+def test_drc_that_always_crashes_raises(fake_tool, drc_gds, tech, tmp_path):
+    fake_tool("klayout", "echo 'Crash log written to x'; exit 11")
+    with pytest.raises(ToolError, match="11"):
+        run_drc(drc_gds(), "fixture", tech, tmp_path)
+
+
 def test_drc_with_a_broken_report_raises(fake_tool, drc_gds, tech, tmp_path):
     fake_tool("klayout", "echo '<report-database><items>' > drc.xml")
     with pytest.raises(ToolError):
