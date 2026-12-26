@@ -19,7 +19,7 @@ def check_cell(b, t, corner: str, temp: int, vdd: float, workdir, wordline: bool
     lines = [
         "bitcell read and write",
         f'.lib "{t.pdk_path(t.model_lib)}" {corner}',
-        f'.include "{b.spice}"',
+        f'.include "{b.sim_netlist(workdir)}"',
         f".temp {temp}",
         f"vdd vdd 0 {vdd}",
         f"vwl wl 0 pulse(0 {vdd if wordline else 0} 1n 0.1n 0.1n 4n)",

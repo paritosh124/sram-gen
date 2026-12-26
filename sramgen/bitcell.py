@@ -18,6 +18,15 @@ class Bitcell:
     mirror_y: bool
     edge_cells: dict
     strap_every: int
+    sim_aliases: dict  # model name in the vendor netlist -> name the simulator accepts
+
+    def sim_netlist(self, workdir: Path) -> Path:
+        text = self.spice.read_text()
+        for old, new in self.sim_aliases.items():
+            text = text.replace(old, new)
+        out = Path(workdir).resolve() / self.spice.name
+        out.write_text(text)
+        return out
 
 
 def load_bitcell(path: Path) -> Bitcell:

@@ -10,6 +10,9 @@ lvs_spice: sram_sp_cell_opt1/sky130_fd_bd_sram__sram_sp_cell_opt1.lvs.spice  # i
 mirror_x: true
 mirror_y: true
 strap_every: 1   # columns between wordline straps; to be confirmed by DRC and LVS
+# The PDK's special_pfet_pass wrapper is malformed; the PDK itself names special_pfet_latch as the correct model.
+sim_aliases:
+  sky130_fd_pr__special_pfet_pass: sky130_fd_pr__special_pfet_latch
 edge_cells:
   cell_alt: sram_sp_cell_opt1a/sky130_fd_bd_sram__sram_sp_cell_opt1a.gds
   wlstrap: sram_sp_wlstrap/sky130_fd_bd_sram__sram_sp_wlstrap.gds
