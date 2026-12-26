@@ -21,3 +21,6 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/work" -w /work --user root -e PDK=sky130A \
             "$(cat env/image.txt)" --skip bash -lc 'echo PDK_ROOT=$PDK_ROOT; pytest -v -p no:cacheprovider'
+      - name: Explore PDK (temporary)
+        run: |
+          docker run --rm --user root "$(cat env/image.txt)" --skip bash -lc 'cd $PDK_ROOT/sky130A; ls libs.ref libs.tech libs.tech/magic libs.tech/netgen; ls libs.ref/sky130_fd_sc_hd; ls libs.tech/ngspice | head; ls libs.ref/*sram* | head; cat SOURCES; which magic netgen ngspice klayout; magic --version; ngspice -v | head -3' 2>&1 | sed 's/^/EXPLORE /'
