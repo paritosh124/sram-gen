@@ -4,6 +4,7 @@ corners: [tt, ss, ff, sf, fs]   # here sf is a fast NFET with a slow PFET
 temps: [-40, 27, 100]
 voltages: [1.62, 1.8, 1.98]
 nominal: [tt, 27, 1.8]
+mismatch: "{corner}_mm"   # name of a corner's model section with random differences between devices
 device_prefix: sky130_fd_pr__
 model_lib: libs.tech/ngspice/sky130.lib.spice
 magicrc: libs.tech/magic/sky130A.magicrc

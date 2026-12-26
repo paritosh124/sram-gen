@@ -1,0 +1,74 @@
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from sramgen.bitcell import load_bitcell
+from sramgen.margins import KINDS, required_sigma, simulate, spread, static_noise_margin, worst_margins
+from sramgen.tech import load_tech
+from sramgen.verify import ToolError
+from sramgen.verify.sim import run_control
+
+TECH = load_tech(Path("tech/sky130.yaml"))
+CELL = load_bitcell(Path("tech/sky130_bitcell.yaml"))
+ROWS, CELLS = 64, 8192
+
+
+def test_noise_margin_of_ideal_inverters_is_half_the_supply():
+    v = np.linspace(0, 1.8, 1801)
+    ideal = np.where(v < 0.9, 1.8, 0)
+    assert static_noise_margin(v, ideal, ideal) == pytest.approx((0.9, 0.9), abs=0.002)
+
+
+def test_noise_margin_of_a_lopsided_cell_differs_by_side():
+    v = np.linspace(0, 1.8, 1801)
+    one, other = static_noise_margin(v, np.where(v < 0.5, 1.8, 0), np.where(v < 0.9, 1.8, 0))
+    assert sorted((one, other)) == pytest.approx([0.5, 0.9], abs=0.002)
+
+
+def test_a_cell_that_cannot_hold_both_values_has_no_margin():
+    v = np.linspace(0, 1.8, 1801)
+    assert min(static_noise_margin(v, 0 * v, np.where(v < 0.9, 1.8, 0))) < 0.002
+
+
+def test_required_sigma():
+    assert required_sigma(CELLS, 1, 0.99) == pytest.approx(4.71, abs=0.01)
+    assert required_sigma(CELLS, 2, 0.99) > required_sigma(CELLS, 1, 0.99)
+
+
+def test_samples_without_spread_raise():
+    with pytest.raises(ToolError, match="alike"):
+        spread([0.2, 0.2, 0.2])
+
+
+def test_a_sweep_that_stops_early_raises(tmp_path):
+    with pytest.raises(ToolError, match="stops at"):
+        run_control("divider\nv1 a 0 0\nr1 a 0 1k", ["dc v1 0 1 0.1", "wrdata out.txt v(a)"], {"out.txt": 2}, tmp_path)
+
+
+def test_mismatch_and_conditions_reach_the_cell(tmp_path):
+    points = [(27, 1.8), (100, 1.8), (27, 1.62)]
+    plain = simulate(CELL, TECH, "tt", points, list(KINDS), 2, False, tmp_path / "plain")
+    print(plain)
+    for kind in KINDS:
+        assert np.ptp(plain[0][kind]) < 1e-3 * abs(plain[0][kind].mean()), kind
+        assert abs(plain[1][kind][0] / plain[0][kind][0] - 1) > 0.005, f"{kind} ignores the temperature"
+        assert abs(plain[2][kind][0] / plain[0][kind][0] - 1) > 0.005, f"{kind} ignores the supply"
+    random = simulate(CELL, TECH, "tt", points[:1], list(KINDS), 4, True, tmp_path / "random")[0]
+    again = simulate(CELL, TECH, "tt", points[:1], list(KINDS), 4, True, tmp_path / "again")[0]
+    for kind in KINDS:
+        assert spread(random[kind])[1] > 0
+        assert np.array_equal(random[kind], again[kind]), "the samples must be repeatable"
+
+
+def test_margins_hold_for_a_whole_memory(tmp_path):
+    m = worst_margins(CELL, TECH, 200, tmp_path)
+    for kind, r in m.items():
+        print(f"bitcell schematic, 200 samples, {kind} at {r.point}: nominal {r.nominal:.4g}, mean {r.mean:.4g}, "
+              f"sigma {r.sigma:.3g}, mean/sigma {r.mean / r.sigma:.1f}")
+    assert m["snm"].mean > required_sigma(CELLS, 2, 0.99) * m["snm"].sigma
+    assert m["write"].mean > required_sigma(CELLS, 2, 0.99) * m["write"].sigma
+    # The 63 other cells of a column may all hold the opposite value and pull the other bitline low.
+    weakest = m["read"].mean - required_sigma(CELLS, 1, 0.99) * m["read"].sigma
+    print(f"weakest read current {weakest * 1e6:.1f} uA, leakage of {ROWS - 1} cells {(ROWS - 1) * m['leak'].mean * 1e6:.3f} uA")
+    assert weakest > 10 * (ROWS - 1) * m["leak"].mean

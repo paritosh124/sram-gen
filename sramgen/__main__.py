@@ -1,5 +1,6 @@
 """Build an array and check it: python -m sramgen --help"""
 import argparse
+import shutil
 import sys
 from pathlib import Path
 
@@ -7,7 +8,7 @@ from .array import build_array
 from .bitcell import load_bitcell
 from .characterize_array import march
 from .circuits.array import array_circuit
-from .render import render
+from .render import plot_waves, render
 from .tech import load_tech
 from .verify import ToolError, run_drc, run_lvs
 
@@ -36,7 +37,8 @@ def build(t, b, rows: int, cols: int, out: Path, simulate: bool) -> int:
     layout = build_array(b, rows, cols, gds)
     circuit.write_spice(spice)
     render(gds, out / f"{circuit.name}.png", t, out / "render")
-    print(f"wrote {gds}, {spice} and a picture", flush=True)
+    shutil.copyfile(t.pdk_path(t.klayout_layers), out / "layers.lyp")
+    print(f"wrote {gds}, {spice}, layers.lyp and a picture", flush=True)
 
     violations = []
     for name, deck in (("PDK", None), ("shuttle", t.shuttle_deck)):
@@ -51,6 +53,7 @@ def build(t, b, rows: int, cols: int, out: Path, simulate: bool) -> int:
         return int(bool(violations) or not lvs.match)
     bits = [[(row + col) % 2 for col in range(cols)] for row in range(rows)]
     steps = march(b, t, gds, layout.name, bits, out / "sim", *t.nominal)
+    plot_waves(out / "sim/waves.txt", rows, cols, out / "waves.png")
     for what, expected, read, weakest in steps:
         print(f"simulation, extracted netlist, {t.nominal}: {what}: {'ok' if read == expected else 'FAILED'}, "
               f"weakest bitline difference {1000 * weakest:.0f} mV")

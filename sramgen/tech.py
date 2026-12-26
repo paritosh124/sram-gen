@@ -12,6 +12,7 @@ class Tech:
     corners: list
     temps: list
     voltages: list
+    mismatch: str
     nominal: list  # corner, temperature, voltage
     device_prefix: str  # start of the name of every device model
     model_lib: str

@@ -88,7 +88,9 @@ def operate(b, t, gds, top: str, rows: int, cols: int, operations: list, workdir
             ]
     lines.append(f"xarray {' '.join(ports)} {top}")
     lines += [f".tran 20p {len(operations) * SLOT:g}n", *measures, ".end"]
-    measured = run_sim("\n".join(lines) + "\n", workdir)
+    waves = [f"v({net})" for net in (*(f"wl_{row}" for row in range(rows)),
+                                     *(f"{side}_{col}" for col in range(cols) for side in ("bl", "br")))]
+    measured = run_sim("\n".join(lines) + "\n", workdir, waves)
 
     return [[measured[f"bl_{i}_{col}"] - measured[f"br_{i}_{col}"] for col in range(cols)]
             for i, op in enumerate(operations) if op[0] == "read"]

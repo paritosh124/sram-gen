@@ -22,8 +22,12 @@ def test_builds_and_checks_an_array(tmp_path):
     run = sramgen(tmp_path / "out")
     print(run.stdout, run.stderr)
     assert run.returncode == 0
-    for name in ("array_2x2.gds", "array_2x2.spice", "array_2x2.png", "drc_pdk/drc.xml", "drc_shuttle/drc.xml", "lvs/lvs.txt"):
+    for name in ("array_2x2.gds", "array_2x2.spice", "array_2x2.png", "drc_pdk/drc.xml", "drc_shuttle/drc.xml", "lvs/lvs.txt",
+                 "layers.lyp", "waves.png", "sim/waves.raw"):
         assert (tmp_path / "out" / name).stat().st_size > 0
+    header = (tmp_path / "out/sim/waves.raw").read_bytes().split(b"Binary:")[0].decode().lower()
+    for net in ("wl_0", "wl_1", "bl_0", "br_0", "bl_1", "br_1"):
+        assert f"v({net})" in header or f"\t{net}\t" in header, net
 
 
 def test_simulation_can_be_skipped(tmp_path):
@@ -61,6 +65,7 @@ BAD = Violation("some rule", (0, 0, 1, 1), "array_2x2")
 ], ids=["all pass", "PDK deck", "shuttle deck", "LVS", "wrong bit", "unclear bit"])
 def test_each_check_decides_the_exit_status(pdk, shuttle, match, read, status, tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "render", lambda *args: None)
+    monkeypatch.setattr(cli, "plot_waves", lambda *args: None)
     monkeypatch.setattr(cli, "run_drc", lambda gds, top, t, out, deck: SimpleNamespace(violations=shuttle if deck else pdk))
     monkeypatch.setattr(cli, "run_lvs", lambda *args: SimpleNamespace(match=match, log="log"))
     monkeypatch.setattr(cli, "march", lambda *args: [("step", [[0]], read, 0.5)])
