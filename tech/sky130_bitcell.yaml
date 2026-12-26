@@ -1,0 +1,23 @@
+# Single-port foundry bitcell from sky130_fd_bd_sram. Paths are relative to `root`.
+root: third_party/bitcells/cells
+name: sky130_fd_bd_sram__sram_sp_cell_opt1
+ports: [BL, BR, VGND, VPWR, VPB, VNB, WL]
+pitch_x: 1.2
+pitch_y: 1.58
+gds: sram_sp_cell_opt1/sky130_fd_bd_sram__sram_sp_cell_opt1.gds
+spice: sram_sp_cell_opt1/sky130_fd_bd_sram__sram_sp_cell_opt1.spice          # transistors, for simulation
+lvs_spice: sram_sp_cell_opt1/sky130_fd_bd_sram__sram_sp_cell_opt1.lvs.spice  # includes parasitic devices
+mirror_x: true
+mirror_y: true
+strap_every: 1   # columns between wordline straps; to be confirmed by DRC and LVS
+edge_cells:
+  cell_alt: sram_sp_cell_opt1a/sky130_fd_bd_sram__sram_sp_cell_opt1a.gds
+  wlstrap: sram_sp_wlstrap/sky130_fd_bd_sram__sram_sp_wlstrap.gds
+  rowend: sram_sp_rowend/sky130_fd_bd_sram__sram_sp_rowend.gds
+  rowend_alt: sram_sp_rowenda/sky130_fd_bd_sram__sram_sp_rowenda.gds
+  colend: sram_sp_colend/sky130_fd_bd_sram__sram_sp_colend.gds
+  colend_alt: sram_sp_colenda/sky130_fd_bd_sram__sram_sp_colenda.gds
+  colend_strap: sram_sp_colend_cent/sky130_fd_bd_sram__sram_sp_colend_cent.gds
+  corner: sram_sp_corner/sky130_fd_bd_sram__sram_sp_corner.gds
+  corner_alt: sram_sp_cornera/sky130_fd_bd_sram__sram_sp_cornera.gds
+  corner_alt2: sram_sp_cornerb/sky130_fd_bd_sram__sram_sp_cornerb.gds
