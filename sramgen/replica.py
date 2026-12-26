@@ -27,6 +27,9 @@ def _end(t, bitlines: dict, first: str):
     return draw("replica_end", row, fingers("rwe", first, "gnd", *size(t, "replica_pull")), t, ports=ports)
 
 
+REPLICA_CELLS = 4  # cells that pull the replica bitline of a macro; the delay of the control block fits this number
+
+
 def build_replica(b, t, rows: int, joined: int, workdir, out_gds) -> StackLayout:
     """The array has its lower left corner at the origin. `joined` wordlines are on `rwl`."""
     if not 0 < joined < rows:

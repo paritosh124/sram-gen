@@ -101,11 +101,14 @@ rules:
   wire4_via3: 0.065               # m4.3
   wire4_via3_end: 0.065           # m4.3
   wire4_space: 0.3                # m4.2
+  via4_size: 0.8                  # via4.1, for the grid of the chip above the macro
+  wire4_via4: 0.19                # via4.4
   route_width: 0.33               # chosen, not a rule: wires of the router, wide enough for the vias at both ends
   route_pitch: 0.7                # chosen, not a rule: a via with its metal fits beside another one
   power_width: 1.0                # chosen, not a rule: vertical supply wires on the fourth metal
   power_pitch: 5.0                # chosen, not a rule: vdd and gnd in turn
   deep_well_overlap: 1.03         # nwell.6, deep n-well under the ring
+  deep_well_space: 6.3            # dnwell.3
   deep_well_edge: 0.4             # nwell.5, ring beyond the deep n-well
   ring_gap: 2.0                   # chosen, not a rule: from the circuits to the ring, more than nwell.2a
 

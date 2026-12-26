@@ -26,7 +26,7 @@ SUPPLY = {"vdd": "vdd", "gnd": "gnd", "vpb": "vdd", "vnb": "gnd"}
 CHANNEL = 9.0  # column circuits to logic
 SPACE = 3.0  # between other blocks
 PINS = 3.5  # below the flip-flops
-# The delay of the replica wordline fits this size, and larger memories were never simulated
+# The delay of the replica wordline in the control block fits this size. The complete memory was simulated with 8 columns.
 MAX_ROWS, MAX_COLS = 64, 128
 
 
@@ -34,7 +34,9 @@ MAX_ROWS, MAX_COLS = 64, 128
 class Macro:
     name: str
     boundary: tuple
-    pins: dict  # name -> x of its wire on the fourth metal, at the lower edge
+    pins: dict  # signal -> x of its wire on the fourth metal, at the lower edge
+    supplies: dict  # vdd and gnd -> x of each of their straps, wide enough for a via up to the chip above the array
+    halo: float  # distance to keep around the boundary, so that another deep n-well may follow
 
 
 def logic_blocks(t, rows: int) -> dict:
@@ -196,6 +198,11 @@ def build_macro(b, t, f, rows: int, cols: int, joined: int, workdir, out_gds) ->
     for net, x in straps:
         canvas.add("wire4", (x - half, outside[1], x + half, outside[3]), net)
     # Wide wires on the third metal join them above and below the circuits: vdd over the ring, gnd beside it
+    # Above the logic, where no router needs the room, the straps are wide enough for the vias of the chip's grid
+    pad, pad_low = (r["via4_size"] / 2 + r["wire4_via4"]), snap(rows_box[1] + r["route_pitch"] + r["wire4_space"])
+    pads = [(net, (snap(x - pad), pad_low, snap(x + pad), outside[3])) for net, x in straps]
+    for net, box in pads:
+        canvas.add("wire4", box, net)
     ends = min(x for _, x in straps) - half, max(x for _, x in straps) + half
     for box in ring:
         middle = (box[1] + box[3]) / 2
@@ -206,13 +213,17 @@ def build_macro(b, t, f, rows: int, cols: int, joined: int, workdir, out_gds) ->
         build.supplies.append(("gnd", "wire3", bus))
     # Inside the array the supply wires are too narrow for a via. The straps feed them from its upper and lower edge.
     build.supplies = [wire for wire in build.supplies if takes_via(t, *wire[1:])]
-    reached = set()
+    reached, crossings, tapped = set(), 0, 0
     for net, x in straps:
         wires = [(layer, box) for own, layer, box in build.supplies if own == net and box[0] < x + half and box[2] > x - half]
-        reached.update((net, *wire) for wire in tap_strap(canvas, net, (x - half, x + half), wires))
+        taps = tap_strap(canvas, net, (x - half, x + half), wires)
+        reached.update((net, *wire) for wire in taps)
+        crossings, tapped = crossings + len(wires), tapped + len(taps)
     missed = sorted({*build.supplies} - reached)
     if missed:
         raise ValueError(f"no supply strap reaches {missed[:5]}")
+    if tapped < 0.95 * crossings:
+        raise ValueError(f"only {tapped} of {crossings} crossings of straps and supply wires have room for a via")
 
     # Signals. The router stays off the array and the circuits at its edges
     grid = Grid(t, (inside[0], inside[1], inside[2], rows_box[1]))
@@ -270,15 +281,19 @@ def build_macro(b, t, f, rows: int, cols: int, joined: int, workdir, out_gds) ->
     wide = r["route_width"] / 2
     for net, x in pins.items():
         canvas.add("wire4", (x - wide, outside[1], x + wide, grid.at(0, 0)[1]), net)
-    pins |= {net: next(x for own, x in straps if own == net) for net in ("vdd", "gnd")}
+    shapes = [(net, (x - wide, outside[1], x + wide, snap(outside[1] + 3 * wide))) for net, x in pins.items()] + pads
     layer, texttype = t.layers["wire4_label"]
-    for net, x in pins.items():
-        y = snap(outside[1] + 2 * wide)
-        top.add(gdstk.Label(net, (x, y), layer=layer, texttype=texttype))
-        canvas.add("wire4_pin", (x - wide, outside[1], x + wide, y + wide), net)
+    labelled = set()
+    for net, box in shapes:
+        canvas.add("wire4_pin", box, net)
+        if net not in labelled:  # one label per supply: in simulations with wire resistance all its current enters there
+            labelled.add(net)
+            at = snap((box[0] + box[2]) / 2), snap((box[1] + box[3]) / 2)
+            top.add(gdstk.Label(net, at, layer=layer, texttype=texttype))
     build.library.add(top)
     build.library.write_gds(out_gds)
-    return Macro(name, outside, pins)
+    return Macro(name, outside, pins, {net: sorted({x for own, x in straps if own == net}) for net in ("vdd", "gnd")},
+                 r["deep_well_space"] - 2 * r["deep_well_edge"])
 
 
 def _box_of(path, name: str, origin: tuple) -> tuple:

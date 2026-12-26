@@ -18,12 +18,10 @@ from .flop import build_flops, flop_circuit, load_flop
 from .logic import build_logic, column_decoder, control, decoder
 from .macro import build_macro
 from .render import draw_circuit, render
-from .replica import build_replica
+from .replica import REPLICA_CELLS, build_replica
 from .row import build_rows
 from .tech import load_tech
 from .verify import ToolError
-
-REPLICA_CELLS = 4
 
 
 def write_all(t, b, flop, out: Path, rows: int, cols: int, memory_rows: int) -> list:

@@ -9,7 +9,7 @@ from sramgen.characterize_control import EXPECTED, access_timing
 from sramgen.circuits.logic import write_logic
 from sramgen.column import build_columns
 from sramgen.logic import Block, Gate, build_logic, column_decoder, control, decoder
-from sramgen.replica import build_replica
+from sramgen.replica import REPLICA_CELLS, build_replica
 from sramgen.tech import load_tech
 from sramgen.verify import run_drc, run_lvs, run_magic_drc
 from limits import CELL_SPREAD, FLOP_NS, LOADS, SENSE_NEEDS_V, WEAKEST_CELL
@@ -19,7 +19,6 @@ CELL = load_bitcell(Path("tech/sky130_bitcell.yaml"))
 BLOCKS = {b.name: b for b in (decoder("row_low", ["a0", "a1", "a2"], "low", "wl_en"), decoder("row_high", ["a0", "a1", "a2"], "high"),
                               column_decoder(["a0", "a1"]), control(TECH.sizes["logic_delay"][2]))}
 PERIOD = 20  # ns, the 50 MHz of the design
-REPLICA_CELLS = 4
 SKEW_NS = 0.1  # the clock may reach the flip-flops this much later than the control block
 
 
