@@ -14,11 +14,13 @@ class LvsResult:
 
 DIFFERENCE = re.compile(r"property errors|port errors|failed (to match|matching|pin matching)", re.I)
 CAPACITOR = re.compile(r"^c\S*\s+(\S+)\s+(\S+)\s+([-+\d.e]+)", re.I | re.M)
+RESISTOR = re.compile(r"^r\S*\s+\S+\s+\S+\s+[\d.]+", re.I | re.M)
 NOT_COMPARED = re.compile(r"^.*black ?box.*$", re.I | re.M)
 
 
-def extract(gds: Path, top: str, tech, workdir: Path, capacitance: bool = False) -> Path:
-    """Netlist extracted from the layout; with `capacitance`, parasitic capacitors are included."""
+def extract(gds: Path, top: str, tech, workdir: Path, capacitance: bool = False, resistance: bool = False) -> Path:
+    """Netlist extracted from the layout; with `capacitance`, parasitic capacitors are included, and with `resistance`
+    the resistors of all wires and vias. A supply pin is then one point of the layout: the place of its label."""
     workdir = make_dir(workdir)
     out = workdir / "layout.spice"
     out.unlink(missing_ok=True)
@@ -31,13 +33,17 @@ cellname delete {top}
 cellname rename flat_copy {top}
 select top cell
 extract do unique
+{'extract do resistance' if resistance else ''}
 extract all
 ext2spice lvs
 ext2spice subcircuit top on
 {'ext2spice cthresh 0' if capacitance else ''}
+{'ext2spice extresist on' if resistance else ''}
 ext2spice -o {{{out}}}""", tech, workdir)
     if capacitance:
         check_capacitors(require_file(out).read_text())
+    if resistance and not RESISTOR.search(require_file(out).read_text()):
+        raise ToolError("no wire resistance was extracted")
     return require_file(out)
 
 

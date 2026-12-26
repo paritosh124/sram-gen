@@ -99,6 +99,12 @@ def stack(t, window: tuple, lower: int, along_x: bool) -> list:
     return out
 
 
+def takes_via(t, layer: str, box: tuple) -> bool:
+    """Whether a wire is wide enough for a via up to the next metal."""
+    via = f"via{METALS.index(layer) + 1}"
+    return min(box[2] - box[0], box[3] - box[1]) >= t.rules[f"{via}_size"] + 2 * t.rules[f"{layer}_{via}"] - 1e-6
+
+
 def tap_strap(canvas: Canvas, net: str, x: tuple, wires: list) -> list:
     """Join a vertical strap on the fourth metal, from x[0] to x[1], to each (layer, box) in `wires` that it crosses,
     wherever there is room. Returns the wires it reached."""

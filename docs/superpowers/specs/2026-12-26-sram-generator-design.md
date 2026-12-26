@@ -83,7 +83,9 @@ Interface timing: address, data and controls are sampled on the rising edge of `
 
 An access lasts while `clk` is high, so both clock phases have a minimum. High: the read must finish, which at the slow corner takes about 6.5 ns. Low: the wordline has to close and the bitlines have to be precharged again. The accesses are simulated at 50 MHz with the clock high for 8, 10 and 12 ns. Shorter phases are not allowed until characterization gives the exact limits. The clock may reach the flip-flops up to 0.1 ns later than the control block.
 
-The sense amplifier alone does not keep its data: its output falls back when the clock goes low. A latch behind it, open while the sense enable is high, keeps the data until the next read. It comes with M3.
+The sense amplifier alone does not keep its data: its output falls back when the clock goes low. A latch behind it, open while the sense enable is high, keeps the data until the next read.
+
+The replica column holds ordinary bitcells, because the shuttle precheck refuses the foundry's replica cell by name. Every write stores 0 in them. Before the first write since power-up they hold random data and the sense timing is undefined, so a read is allowed only after a write.
 
 Liberty files come from our own ngspice characterization scripts.
 

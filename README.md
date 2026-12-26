@@ -1,6 +1,6 @@
 # sram-gen
 
-SRAM macro generator for open PDKs, first target sky130. Work in progress: it builds and checks a bitcell array, and each circuit around it: precharge, column mux, sense amplifier, write driver, wordline driver, decoders, control and flip-flops. Array, column circuits and wordline drivers are joined into one layout. Decoders, control and flip-flops are not wired to it yet, so this is not a finished memory. Read data is valid only until the clock falls, because the data latch is still missing. At the hottest, highest-voltage corner point (sf, 100 °C, 1.98 V), simulation predicts that about 97% of 256 × 32 memories have no cell that fails in a read; everywhere else it is at least 99%. Nothing here has been verified on silicon.
+SRAM macro generator for open PDKs, first target sky130. Work in progress: it builds and checks a bitcell array, and every circuit around it: precharge, column mux, sense amplifier, data latch, write driver, wordline driver, decoders, control, replica column and flip-flops. They are placed and wired into one small, complete memory with a power grid. Timing, abstract and Verilog models for use in a chip do not exist yet. After power-up, write once before the first read: until then the replica column, which times the reads, holds random data. At the hottest, highest-voltage corner point (sf, 100 °C, 1.98 V), simulation predicts that about 97% of 256 × 32 memories have no cell that fails in a read; everywhere else it is at least 99%. Nothing here has been verified on silicon.
 
 ## Run it
 
@@ -24,6 +24,7 @@ Without a local container, open a run on the Actions tab and download its artifa
 |---|---|---|
 | A layout | `layout/*.png` | Any picture viewer |
 | A layout, with layers and zoom | `layout/*.gds`, then File > Load Layer Properties > `layers.lyp` | KLayout |
+| The complete memory | `layout/memory.gds` or `.png` | KLayout, any picture viewer |
 | The transistors of a circuit | `circuit/*.png`, or the netlist `circuit/*.spice` | Any picture viewer, a text editor |
 | Waveforms of the array | `waves.png` in the `array` artifact | Any picture viewer |
 | Waveforms, with zoom | `sim/waves.raw` in the `array` artifact, then `plot v(bl_0) v(br_0)` | ngspice |
@@ -44,4 +45,4 @@ Run the tests in the same container with `pytest`.
 The foundry cells are not part of this repository. They come from the SkyWater `sky130_fd_bd_sram` library under the Apache License 2.0, and so do the copies of them inside a built layout. The precheck rules come from `chipfoundry/cf-precheck` under the GNU GPLv3.
 
 - [Design](docs/superpowers/specs/2026-12-26-sram-generator-design.md)
-- Plans: [array](docs/superpowers/plans/2026-12-26-sram-gen-m0-m1.md), [circuits around it](docs/superpowers/plans/2026-12-26-sram-gen-m2.md)
+- Plans: [array](docs/superpowers/plans/2026-12-26-sram-gen-m0-m1.md), [circuits around it](docs/superpowers/plans/2026-12-26-sram-gen-m2.md), [complete small memory](docs/superpowers/plans/2026-12-26-sram-gen-m3.md)

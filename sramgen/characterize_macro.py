@@ -1,6 +1,7 @@
 """Use the complete memory through its pins alone.
 
-Netlist: the whole macro extracted from its layout with parasitic capacitance, without wire resistance. The supply rises
+Netlist: the whole macro extracted from its layout with parasitic capacitance, with or without wire
+resistance. The supply rises
 from 0, so the cells wake up in any state.
 """
 from .characterize_array import _pwl
@@ -26,16 +27,17 @@ def expected_reads(operations: list) -> list:
 
 
 def operate_macro(t, gds, top: str, operations: list, period: float, workdir, corner, temp, vdd, setup: float = 1.0,
-                  hold: float = 0.5) -> tuple:
+                  hold: float = 0.5, resistance: bool = False) -> tuple:
     """Run ("write", address, word), ("read", address, None) and ("idle", None, None), one in each clock cycle.
 
     Every input has its value only from `setup` before the rising clock edge until `hold` after it, and the opposite one
     at all other times. Returns what `dout` holds in every cycle, None for a bit that is not at one level for long enough,
     and the longest time from a clock edge to a change of `dout`, all times in ns. In the cycle of a read `dout` has to be
-    right before the next clock edge, in every other cycle all the time.
+    right before the next clock edge, in every other cycle all the time. With `resistance`, the netlist has the resistance
+    of every wire, and each supply enters at one strap.
     """
     workdir = make_dir(workdir)
-    netlist = extract(gds, top, t, workdir, capacitance=True)
+    netlist = extract(gds, top, t, workdir, capacitance=True, resistance=resistance)
     ports = subcircuit_ports(netlist, top)
     words = sum(port.startswith("dout_") for port in ports)
     edges = [RAMP + period * (i + 1) for i in range(len(operations))]

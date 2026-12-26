@@ -20,14 +20,18 @@ def test_what_the_program_should_show():
     assert expected_reads(program(16)) == [None, None, None, 0b01, 0b10, 0b10, 0b10, 0b10, 0b10, 0b01, 0b11, 0b10]
 
 
-@pytest.mark.parametrize("rows,corner,temp,vdd", [
-    (16, "tt", 27, 1.8), (16, "ss", -40, 1.62), (16, "fs", 100, 1.62), (16, "ff", -40, 1.98), (16, "sf", 100, 1.98),
-    (64, "tt", 27, 1.8), (64, "ss", -40, 1.62), (64, "fs", 100, 1.62)])
-def test_memory_returns_what_was_written(rows, corner, temp, vdd, tmp_path):
+POINTS = [(16, "tt", 27, 1.8), (16, "ss", -40, 1.62), (16, "fs", 100, 1.62), (16, "ff", -40, 1.98), (16, "sf", 100, 1.98),
+          (64, "tt", 27, 1.8), (64, "ss", -40, 1.62), (64, "fs", 100, 1.62)]
+
+
+@pytest.mark.parametrize("wires", ["capacitance", "resistance"])
+@pytest.mark.parametrize("rows,corner,temp,vdd", POINTS)
+def test_memory_returns_what_was_written(rows, corner, temp, vdd, wires, tmp_path):
     gds, _, made = build(tmp_path, rows)
     operations = program(rows)
-    held, delay = operate_macro(TECH, gds, made.name, operations, PERIOD, tmp_path / "sim", corner, temp, vdd)
-    print(f"macro {made.name} extracted, {corner} {temp}C {vdd}V, {PERIOD} ns: clock to output {delay:.2f} ns, dout {held}")
+    held, delay = operate_macro(TECH, gds, made.name, operations, PERIOD, tmp_path / "sim", corner, temp, vdd,
+                                resistance=wires == "resistance")
+    print(f"macro {made.name} extracted with {wires}, {corner} {temp}C {vdd}V, {PERIOD} ns: clock to output {delay:.2f} ns, dout {held}")
     for (kind, *_), bits, word in zip(operations, held, expected_reads(operations)):
         if word is not None:
             assert bits == [word >> i & 1 for i in range(2)], kind

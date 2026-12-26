@@ -19,7 +19,7 @@ from .replica import build_replica
 from .row import predecode_lines
 from .route import route
 from .verify.metal import named_shapes, supply_wires
-from .wiring import Canvas, Grid, draw_routes, grown, reach_grid, tap_strap
+from .wiring import Canvas, Grid, draw_routes, grown, reach_grid, takes_via, tap_strap
 
 SUPPLY = {"vdd": "vdd", "gnd": "gnd", "vpb": "vdd", "vnb": "gnd"}
 # Distances between the blocks, chosen for the wires that have to pass
@@ -200,6 +200,8 @@ def build_macro(b, t, f, rows: int, cols: int, joined: int, workdir, out_gds) ->
         bus = ends[0], low, ends[1], snap(low + 2 * half)
         canvas.add("wire3", bus, "gnd")
         build.supplies.append(("gnd", "wire3", bus))
+    # Inside the array the supply wires are too narrow for a via. The straps feed them from its upper and lower edge.
+    build.supplies = [wire for wire in build.supplies if takes_via(t, *wire[1:])]
     reached = set()
     for net, x in straps:
         wires = [(layer, box) for own, layer, box in build.supplies if own == net and box[0] < x + half and box[2] > x - half]
