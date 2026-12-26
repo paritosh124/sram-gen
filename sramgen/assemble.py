@@ -8,8 +8,9 @@ from .cell import snap
 from .column import build_columns
 from .row import build_rows
 
-# Supplies that share no metal yet have names of their own. The substrate joins the grounds with a tap in it.
-SUPPLIES = {"array": {"vdd": "vdd_array", "gnd": "gnd_array", "vpb": "vdd_well", "vnb": "gnd"},
+# Supplies that share no metal yet have names of their own. The substrate joins the grounds of columns and rows. The array
+# lies in deep n-well, so its p-well is apart from the substrate.
+SUPPLIES = {"array": {"vdd": "vdd_array", "gnd": "gnd_array", "vpb": "vdd_well", "vnb": "gnd_well"},
             "columns": {"vdd": "vdd_columns"}, "rows": {"vdd": "vdd_rows"}}
 
 
@@ -36,6 +37,7 @@ def assemble(b, t, rows: int, cols: int, workdir, out_gds) -> Assembly:
     gap = t.rules["array_gap"]
     top = gdstk.Cell(f"core_{rows}x{cols}")
     library, named = gdstk.Library(), set()
+    pin_layers = {tuple(t.layers["wire1_pin"]), *(tuple(layer) for layer in b.pin_layers.values())}
     for part, layout, origin in (("array", array, (0, 0)), ("columns", columns, (first, -gap)), ("rows", beside, (-gap, 0))):
         source = gdstk.read_gds(workdir / f"{part}.gds")
         cell = next(c for c in source.cells if c.name == layout.name)
@@ -46,6 +48,11 @@ def assemble(b, t, rows: int, cols: int, workdir, out_gds) -> Assembly:
                 named.add(net)
                 x, y = label.origin
                 top.add(gdstk.Label(net, (x + origin[0], y + origin[1]), layer=label.layer, texttype=label.texttype))
+                # Only a label on a pin shape of its own cell becomes a port
+                shapes = [p for p in cell.polygons if (p.layer, p.datatype) in pin_layers and p.contain(label.origin)]
+                if not shapes:
+                    raise ValueError(f"{layout.name}: {label.text} has no pin")
+                top.add(shapes[0].copy().translate(*origin))
         cell.remove(*cell.labels)
         top.add(gdstk.Reference(cell, origin))
         library.add(cell, *cell.dependencies(True))
