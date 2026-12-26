@@ -6,7 +6,7 @@ import pytest
 from conftest import HD, INV
 from sramgen.verify import ToolError, run_drc, run_lvs, run_magic_drc, run_sim
 from sramgen.verify.common import run_tool
-from sramgen.verify.lvs import extract
+from sramgen.verify.lvs import extract, is_match
 
 
 @pytest.fixture(params=[run_drc, run_magic_drc], ids=["klayout", "magic"])
@@ -159,3 +159,16 @@ def test_drc_with_a_broken_report_raises(fake_tool, drc_gds, tech, tmp_path):
 def test_tool_that_hangs_raises(tmp_path):
     with pytest.raises(ToolError, match="timed out"):
         run_tool(["sleep", "30"], tmp_path, timeout=1)
+
+
+@pytest.mark.parametrize("report,match", [
+    ("Final result: \nCircuits match uniquely.\n.\n", True),
+    ("Final result: \nCircuits match uniquely with port errors.\n.\n", False),
+    ("Final result: \nCircuits match uniquely.\nProperty errors were found.\n", False),
+    ("Final result: \nCircuits match uniquely.\n.\nThe following cells had property errors:\n inv\n", False),
+    ("Cells failed matching, or top level cell failed pin matching.\nFinal result: \nCircuits match uniquely.\n", False),
+    ("Circuit a and b are treated as black boxes\nFinal result: \nCircuits match uniquely.\n", False),
+    ("Final result: \nNetlists do not match.\n", False),
+])
+def test_only_a_clean_report_is_a_match(report, match):
+    assert is_match(report) is match

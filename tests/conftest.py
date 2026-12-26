@@ -80,7 +80,8 @@ def parent_gds(tmp_path):
     """A cell that only contains the inverter, with the inverter's pins brought to its own level."""
     inv = _cells()[INV]
     top = gdstk.Cell("parent")
-    top.add(gdstk.Reference(inv, (0, 0)), *(label.copy() for label in inv.labels if label.text != INV))
+    pin_shapes = [p.copy() for p in inv.polygons if p.datatype == 16]
+    top.add(gdstk.Reference(inv, (0, 0)), *pin_shapes, *(label.copy() for label in inv.labels if label.text != INV))
     return _write(tmp_path / "parent.gds", top)
 
 

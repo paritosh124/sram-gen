@@ -36,6 +36,12 @@ load {top}
 select top cell"""
 
 
+def make_dir(path: Path) -> Path:
+    path = Path(path).resolve()
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def require_file(path: Path) -> Path:
     path = Path(path).resolve()
     if not path.is_file() or path.stat().st_size == 0:

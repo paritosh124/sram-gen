@@ -108,3 +108,11 @@ def test_empty_manifest_fails(tmp_path):
     (tmp_path / "none").write_text("")
     with pytest.raises(ValueError, match="empty"):
         verify(FILES, tmp_path / "none")
+
+
+def test_port_without_a_role_is_named(tmp_path):
+    (tmp_path / "tech").mkdir()
+    path = tmp_path / "tech/cell.yaml"
+    path.write_text(Path("tech/sky130_bitcell.yaml").read_text().replace("power: [VDD]", "power: []"))
+    with pytest.raises(ValueError, match="VDD"):
+        load_bitcell(path)

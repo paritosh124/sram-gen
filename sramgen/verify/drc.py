@@ -5,7 +5,7 @@ from pathlib import Path
 
 import gdstk
 
-from .common import ToolError, load_gds_script, require_file, run_magic, run_tool
+from .common import ToolError, load_gds_script, make_dir, require_file, run_magic, run_tool
 
 POINT = re.compile(r"(-?[\d.]+),(-?[\d.]+)")
 
@@ -22,7 +22,7 @@ class DrcReport:
 
 
 def run_magic_drc(gds: Path, top: str, tech, workdir: Path) -> DrcReport:
-    workdir = Path(workdir).resolve()
+    workdir = make_dir(workdir)
     gds = require_file(gds)
     report = workdir / "drc.txt"
     report.unlink(missing_ok=True)
@@ -40,6 +40,8 @@ foreach {{rule boxes}} [drc listall why] {{
 puts $fp end
 close $fp""", tech, workdir)
     lines = require_file(report).read_text().splitlines()
+    if lines[-1] != "end":
+        raise ToolError(f"{report}: incomplete report")
     scale = float(lines[0].split()[1])
     violations = []
     for line in lines[1:-1]:
@@ -50,19 +52,24 @@ close $fp""", tech, workdir)
 
 def run_drc(gds: Path, top: str, tech, workdir: Path) -> DrcReport:
     """The foundry rule deck in KLayout."""
-    workdir = Path(workdir).resolve()
+    workdir = make_dir(workdir)
     gds = require_file(gds)
     if top not in {cell.name for cell in gdstk.read_gds(gds).cells}:
         raise ToolError(f"{gds}: no cell {top}")
     report = workdir / "drc.xml"
     report.unlink(missing_ok=True)
-    options = {"input": gds, "top_cell": top, "report": report, "feol": "true", "beol": "true", "offgrid": "true"}
+    options = {"input": gds, "top_cell": top, "report": report}
+    options.update({key: str(value).lower() for key, value in tech.klayout_options.items()})
     args = ["klayout", "-b", "-r", str(tech.pdk_path(tech.klayout_deck))]
     for key, value in options.items():
         args += ["-rd", f"{key}={value}"]
     run_tool(args, workdir)
+    try:
+        root = ElementTree.parse(require_file(report)).getroot()
+    except ElementTree.ParseError as exc:
+        raise ToolError(f"{report}: {exc}") from exc
     violations = []
-    for item in ElementTree.parse(require_file(report)).getroot().iter("item"):
+    for item in root.iter("item"):
         points = [(float(x), float(y)) for v in item.iter("value") for x, y in POINT.findall(v.text or "")]
         xs, ys = zip(*points) if points else ((0.0,), (0.0,))
         violations.append(Violation(item.findtext("category").strip("'"), (min(xs), min(ys), max(xs), max(ys))))

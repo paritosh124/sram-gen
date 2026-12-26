@@ -5,37 +5,15 @@ from pathlib import Path
 
 import gdstk
 
+from .interface import array_name, check_size, net_name
+
 
 @dataclass(frozen=True)
 class ArrayLayout:
     name: str
-    bbox: tuple
-    pins: dict  # name -> (layer/texttype, x, y)
-
-
-def array_name(rows: int, cols: int) -> str:
-    return f"array_{rows}x{cols}"
-
-
-def check_size(rows, cols) -> None:
-    for label, value in (("rows", rows), ("cols", cols)):
-        if not isinstance(value, int) or value < 1:
-            raise ValueError(f"{label} must be a positive integer, got {value!r}")
-
-
-def pin_name(port: str, row: int, col: int, rows: int) -> str:
-    """Bitlines belong to a column, wordlines to a row, supply and ground are shared (the cap rows join them).
-
-    Wordlines outside the array belong to the dummy rows: 0 below, 1 above.
-    """
-    name = port.lower()
-    if name.startswith(("bl", "br")):
-        return f"{name}_{col}"
-    if name.startswith("wl"):
-        if 0 <= row < rows:
-            return f"{name}_{row}"
-        return f"d{name}_{int(row >= rows)}"
-    return name
+    bbox: tuple  # everything drawn, including overhang and end rows
+    boundary: tuple  # the bitcells alone: columns and rows times the pitch
+    pins: dict  # name -> (layer/texttype, x, y) of its lowest, leftmost label
 
 
 def placements(b, rows: int):
@@ -59,7 +37,7 @@ def _load(cell):
 
 def build_array(b, rows: int, cols: int, out_gds: Path) -> ArrayLayout:
     """Mirror cells about their origin in odd columns and rows, so neighbours share contacts."""
-    check_size(rows, cols)
+    check_size(b, rows, cols)
     loaded = {cell.name: _load(cell) for cell in [b, *b.end_rows]}
 
     top = gdstk.Cell(array_name(rows, cols))
@@ -76,7 +54,7 @@ def build_array(b, rows: int, cols: int, out_gds: Path) -> ArrayLayout:
             for label in labels:
                 lx, ly = label.origin
                 at = (x - lx if flip_x else x + lx, y - ly if flip_y else y + ly)
-                name = pin_name(label.text, row, col, rows)
+                name = net_name(b, label.text, row, col, rows)
                 top.add(gdstk.Label(name, at, layer=label.layer, texttype=label.texttype))
                 pins.setdefault(name, (f"{label.layer}/{label.texttype}", *at))
 
@@ -84,4 +62,4 @@ def build_array(b, rows: int, cols: int, out_gds: Path) -> ArrayLayout:
     out.add(top, *(cell for cell, _ in loaded.values()))
     out.write_gds(out_gds)
     (x0, y0), (x1, y1) = top.bounding_box()
-    return ArrayLayout(top.name, (x0, y0, x1, y1), pins)
+    return ArrayLayout(top.name, (x0, y0, x1, y1), (0, 0, cols * b.pitch_x, rows * b.pitch_y), pins)

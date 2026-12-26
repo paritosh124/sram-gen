@@ -2,6 +2,14 @@
 root: third_party/bitcells/cells
 name: sky130_fd_bd_sram__openram_dp_cell
 ports: [BL0, BR0, BL1, BR1, WL0, WL1, VDD, GND]
+# What each port does. Bitlines and wordlines are listed by access port; access port 0 is the one in use.
+roles:
+  bitline: [BL0, BL1]
+  bitline_bar: [BR0, BR1]
+  wordline: [WL0, WL1]
+  power: [VDD]
+  ground: [GND]
+storage: [q, q_bar]   # internal nodes, true then complement
 pitch_x: 3.12
 pitch_y: 1.975
 gds: openram_dp_cell/sky130_fd_bd_sram__openram_dp_cell.gds
@@ -9,6 +17,7 @@ spice: openram_dp_cell/sky130_fd_bd_sram__openram_dp_cell.base.spice     # for s
 lvs_spice: openram_dp_cell/sky130_fd_bd_sram__openram_dp_cell.lvs.spice  # for layout versus schematic
 mirror_x: true
 mirror_y: true
+rows_multiple_of: 2   # the cap row above the array only fits on an unmirrored dummy row
 # The vendor's lvs.spice gives the two parasitic PFETs as W=0.07 L=0.15. The layout, and the vendor's
 # own lvs.calibre.spice, give W=0.14 L=0.08.
 lvs_corrections:

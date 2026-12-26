@@ -1,23 +1,38 @@
 name: verify
-on: [push]
+on:
+  push:
+  pull_request:
 permissions:
   contents: read
+concurrency:
+  group: verify-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Pull tool image
         run: |
-          docker pull "$(cat env/image.txt)"
-          docker image ls --digests
+          df -h /
+          docker pull -q "$(cat env/image.txt)"
           df -h /
       - name: Test in container
         run: |
           docker run --rm -v "$PWD:/work" -w /work --user root -e PDK=sky130A \
-            "$(cat env/image.txt)" --skip bash -lc 'pip install -q --break-system-packages pytest-xdist==3.8.0 && python3 tools/fetch_bitcells.py && pytest -n 4 -v -rP -p no:cacheprovider'
+            "$(cat env/image.txt)" --skip bash -lc '
+              set -e
+              pip install -q --break-system-packages pytest-xdist==3.8.0
+              python3 tools/fetch_bitcells.py
+              pytest -n 4 -v -rP -p no:cacheprovider
+              python3 -m sramgen --tech tech/sky130.yaml --bitcell tech/sky130_bitcell.yaml --rows 4 --cols 4 --out build'
+      - name: Keep the built array and its reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: array
+          path: build/
+          if-no-files-found: ignore

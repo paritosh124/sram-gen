@@ -6,7 +6,7 @@ import pytest
 from sramgen.array import build_array
 from sramgen.bitcell import load_bitcell
 from sramgen.circuits.array import array_circuit
-from sramgen.characterize_array import write_then_read
+from sramgen.characterize_array import march
 from sramgen.tech import load_tech
 from sramgen.verify import run_drc, run_lvs
 
@@ -57,11 +57,23 @@ def test_bad_size(rows, cols, tmp_path):
         build_array(CELL, rows, cols, tmp_path / "a.gds")
 
 
-@pytest.mark.parametrize("pattern", ["0101", "1010", "0110"])
-def test_extracted_array_writes_and_reads(pattern, tmp_path):
+POINTS = [("tt", 27, 1.8), ("ss", 100, 1.62), ("ss", -40, 1.62), ("fs", 100, 1.62), ("fs", -40, 1.62),
+          ("ff", 100, 1.98), ("sf", 100, 1.98)]
+
+
+@pytest.mark.parametrize("corner,temp,vdd", POINTS)
+def test_extracted_array_keeps_and_changes_data(corner, temp, vdd, tmp_path):
     gds, _, layout = build(CELL, tmp_path)
-    bits = [[int(pattern[0]), int(pattern[1])], [int(pattern[2]), int(pattern[3])]]
-    assert write_then_read(CELL, TECH, gds, layout.name, bits, tmp_path) == bits
+    for what, expected, read in march(CELL, TECH, gds, layout.name, [[0, 1], [1, 0]], tmp_path, corner, temp, vdd):
+        print(f"extracted array {corner} {temp}C {vdd}V {what}: {read}")
+        assert read == expected, what
+
+
+def test_each_bit_of_the_array_is_its_own(tmp_path):
+    gds, _, layout = build(CELL, tmp_path, 4, 3)
+    bits = [[0, 0, 1], [0, 1, 0], [1, 0, 0], [1, 1, 0]]
+    for what, expected, read in march(CELL, TECH, gds, layout.name, bits, tmp_path, *TECH.nominal):
+        assert read == expected, what
 
 
 def test_wrong_row_order_is_visible(tmp_path):
@@ -74,3 +86,21 @@ def test_wrong_row_order_is_visible(tmp_path):
     kinds = [line.split()[-1].rsplit("__", 1)[1] for line in calls]
     assert (kinds.count("openram_dp_cell"), kinds.count("openram_dp_cell_dummy"),
             kinds.count("openram_dp_cell_cap_col")) == (12, 6, 6)
+
+
+def test_boundary_is_the_tiling_area(tmp_path):
+    _, _, layout = build(CELL, tmp_path, 4, 3)
+    assert layout.boundary == pytest.approx((0, 0, 3 * 3.12, 4 * 1.975))
+
+
+def test_ports_are_named_by_role(tmp_path):
+    """A cell with other port names and one access port still gets the same array nets."""
+    names = {"BL0": "D", "BR0": "DN", "WL0": "SEL", "VDD": "VPWR", "GND": "VGND"}
+    spice = tmp_path / "other.spice"
+    spice.write_text(".subckt other D DN SEL VPWR VGND\nr0 D DN 1\n.ends\n")
+    cell = replace(CELL, name="other", ports=list(names.values()), end_rows=[], lvs_corrections={}, lvs_spice=spice,
+                   rows_multiple_of=1, roles={"bitline": ["D"], "bitline_bar": ["DN"], "wordline": ["SEL"],
+                                              "power": ["VPWR"], "ground": ["VGND"]})
+    work = tmp_path / "out.spice"
+    array_circuit(cell, 1, 2).write_spice(work)
+    assert "x0_1 bl0_1 br0_1 wl0_0 vdd gnd other" in work.read_text()

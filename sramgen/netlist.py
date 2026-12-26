@@ -12,7 +12,7 @@ class Circuit:
     def use(self, spice: Path) -> None:
         """Register every subcircuit defined in a SPICE file."""
         block = []
-        for line in Path(spice).read_text().splitlines():
+        for line in Path(spice).read_text().replace("\n+", " ").splitlines():
             if line.lower().startswith(".subckt"):
                 block = [line]
             elif block:
@@ -30,9 +30,21 @@ class Circuit:
             raise ValueError(f"{inst}: {cell} has {count} ports, got {len(nets)} nets")
         self._instances.append((inst, cell, list(nets)))
 
+    def _used(self) -> list:
+        """Instantiated cells and every registered cell below them."""
+        used, queue = {}, [cell for _, cell, _ in self._instances]
+        while queue:
+            cell = queue.pop(0)
+            if cell not in used:
+                used[cell] = True
+                for line in self._cells[cell][1].splitlines():
+                    words = [w for w in line.split() if "=" not in w]
+                    if line[:1] in ("x", "X") and words[-1] in self._cells:
+                        queue.append(words[-1])
+        return list(used)
+
     def write_spice(self, path: Path) -> None:
-        used = dict.fromkeys(cell for _, cell, _ in self._instances)
-        lines = [self._cells[cell][1] for cell in used]
+        lines = [self._cells[cell][1] for cell in self._used()]
         lines.append(f".subckt {self.name} {' '.join(self.ports)}")
         lines += [f"{inst} {' '.join(nets)} {cell}" for inst, cell, nets in self._instances]
         lines.append(".ends")

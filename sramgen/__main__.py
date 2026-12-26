@@ -1,0 +1,52 @@
+"""Build an array and check it: python -m sramgen --help"""
+import argparse
+import sys
+from pathlib import Path
+
+from .array import build_array
+from .bitcell import load_bitcell
+from .characterize_array import march
+from .circuits.array import array_circuit
+from .render import render
+from .tech import load_tech
+from .verify import ToolError, run_drc, run_lvs
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="sramgen", description="Build a bitcell array and run DRC, LVS and simulation.")
+    parser.add_argument("--tech", type=Path, required=True, help="process data (YAML)")
+    parser.add_argument("--bitcell", type=Path, required=True, help="bitcell data (YAML)")
+    parser.add_argument("--rows", type=int, default=2)
+    parser.add_argument("--cols", type=int, default=2)
+    parser.add_argument("--out", type=Path, default=Path("build"), help="folder for the results")
+    args = parser.parse_args(argv)
+    try:
+        return build(load_tech(args.tech), load_bitcell(args.bitcell), args.rows, args.cols, args.out)
+    except (ToolError, ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+
+def build(t, b, rows: int, cols: int, out: Path) -> int:
+    """Write the array and its reports to `out`. Returns 0 if every check passed, else 1."""
+    circuit = array_circuit(b, rows, cols)
+    out.mkdir(parents=True, exist_ok=True)
+    gds, spice = out / f"{circuit.name}.gds", out / f"{circuit.name}.spice"
+    layout = build_array(b, rows, cols, gds)
+    circuit.write_spice(spice)
+    render(gds, out / f"{circuit.name}.png", t, out / "render")
+    print(f"wrote {gds}, {spice} and a picture")
+
+    violations = run_drc(gds, layout.name, t, out / "drc").violations
+    print(f"DRC: {len(violations)} violations")
+    lvs = run_lvs(gds, layout.name, spice, t, out / "lvs")
+    print(f"LVS: {'match' if lvs.match else 'NO MATCH'} ({lvs.log})")
+    bits = [[(row + col) % 2 for col in range(cols)] for row in range(rows)]
+    steps = march(b, t, gds, layout.name, bits, out / "sim", *t.nominal)
+    for what, expected, read in steps:
+        print(f"simulation, extracted netlist, {t.nominal}: {what}: {'ok' if read == expected else 'FAILED'}")
+    return int(bool(violations) or not lvs.match or any(read != expected for _, expected, read in steps))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
