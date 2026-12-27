@@ -81,7 +81,7 @@ Wordline drivers must fit the row pitch. Column circuits must fit the width of f
 
 Interface timing: address, data and controls are sampled on the rising edge of `clk`. Read data is valid before the next rising edge and holds during writes. `csb` and `web` are active low.
 
-An access lasts while `clk` is high, so both clock phases have a minimum. High: the read must finish, which at ss, −40 °C, 1.62 V takes between 6 and 7 ns (control, decoders, replica and columns extracted, without wire resistance). Low: the wordline has to close and the bitlines have to be precharged again. That takes between 3 and 4 ns at the same point; a shorter phase opens the next wordline on bitlines that were not precharged. The rule for users is 8 ns high and 5 ns low, and the tests simulate accesses at those limits. The clock may reach the flip-flops up to 0.1 ns later than the control block.
+An access lasts while `clk` is high, so both clock phases have a minimum. High: the read must finish, which at ss, −40 °C, 1.62 V takes between 6 and 7 ns (control, decoders, replica and columns extracted, without wire resistance). Low: the wordline has to close and the bitlines have to be precharged again. That takes between 3 and 4 ns at the same point; a shorter phase opens the next wordline on bitlines that were not precharged. The rule for users is 8 ns high and 5 ns low, and the tests simulate accesses at those limits. With wire resistance and 128 columns the complete memory already needs 6.7 ns at 16 rows, so at full size 8 ns leaves little margin and has not been simulated; there, only 10 ns high and 10 ns low has. The clock may reach the flip-flops up to 0.1 ns later than the control block.
 
 The sense amplifier alone does not keep its data: its output falls back when the clock goes low. A latch behind it, open while the sense enable is high, keeps the data until the next read.
 
@@ -98,6 +98,21 @@ Three things are shared, so LVS cannot find a mistake in them. Transistor sizes 
 ### Power
 
 The grid is a generator output with stated strap width and spacing. Straps on met4 bring the supplies to the macro edge for the chip grid. The extracted netlist of the whole memory can include the resistance of every wire, so the drop at the periphery is simulated. The bitcells are an exception: Magic connects their ground terminals to the pin itself. By hand, a ground wire of the array has about 0.74 Ω/µm. Fed from both ends of 64 rows, that is 20 Ω in the middle, or about 1 mV for the current of one cell. Straps are 1.18 µm wide above the array, enough for a via4 of the chip's grid, and every one of them is a pin. No diffusion is more than 15 µm from a tap of its own well.
+
+The supply may dip by at most 5% in the wires of the macro. The test measures it at the wire beside the drain or source of every transistor outside the bitcells, with every strap fed by the chip. It does not limit the drop in the contacts and the diffusion of a transistor, which is simulated and reaches about 8% at ff. The dip of the chip's own grid comes on top.
+
+| Rows × columns | Corner point | Dip | Clock to output |
+|---|---|---|---|
+| 16 × 8 | ff, −40 °C, 1.98 V | 1.8% | 1.97 ns |
+| 64 × 8 | ff, −40 °C, 1.98 V | 1.9% | 2.07 ns |
+| 16 × 32 | ff, −40 °C, 1.98 V | 1.8% | 2.06 ns |
+| 16 × 128 | ff, −40 °C, 1.98 V | 1.9% | 2.32 ns |
+| 16 × 128 | tt, 27 °C, 1.8 V | 1.2% | 3.56 ns |
+| 16 × 128 | ss, −40 °C, 1.62 V | 0.7% | 6.67 ns |
+
+The dip does not grow with the width, because every 5 µm of width brings another strap. With one strap per supply fed instead of all, it was 20% at 128 columns (tt). The full size, 64 × 128, does not finish with wire resistance within the 6 hours of a GitHub job. The runs at 16 × 128 take 5 hours each, so no job of the regular suite has them: run them by hand after a change to the grid or the column circuits.
+
+In the foundry's column ends, the dummy gates of a whole row form one line of poly that is tied to ground only at its two ends. At 128 columns its middle was seen to rise to 0.92 V (ff). This does no harm: source and drain of each dummy transistor are the same bitline, so it cannot conduct to anything else, and the simulation includes its load. Real wordlines are strapped in metal, with at most 1.3 kΩ from the driver to a gate.
 
 Every foundry core cell lies in deep n-well, and the array ends exactly at its edge. SkyWater requires n-well to reach at least 0.4 µm beyond deep n-well (nwell.5) and deep n-well to extend 1.03 µm under the n-well around an opening (nwell.6). The macro therefore puts one deep n-well under the array and the circuits beside it, closed by an n-well ring at least 1.43 µm wide on `vpb`. Without the ring, `vnb` touches the chip substrate. N-well on another net must also stay 4.5 µm away from the deep n-well (nwell.7), so the circuits beside the array have to lie inside the same ring. Neither KLayout deck checks nwell.5 and nwell.7; Magic's full DRC does.
 
@@ -133,7 +148,7 @@ GF180 has no separate bitcell library, only bitcell layouts inside its released 
 | M1 bitcell adapter | Arrays with all edges pass DRC in both decks, LVS and read/write simulation |
 | M2 leaf cells | Each passes DRC, LVS and its own testbench, in this order: bitcell margins; column path (precharge, mux, sense amplifier, write driver); wordline driver at the 1.58 µm row pitch; decoder, flip-flops and control |
 | M3 small macro | 64 rows × 8 columns works end to end after extraction, so bitlines have their full length. New in it: wiring of decoders, control and flip-flops to the core, replica column, data latch, deep n-well ring, power grid, wire resistance |
-| M4 full macro | 256 × 32 passes all gates and exports all deliverables |
+| M4 full macro | 256 × 32 passes all gates and exports all deliverables. Done: DRC, LVS, antenna, supplies, and simulation of the extracted netlist at five corner points. Open: Liberty, LEF and Verilog, and the shuttle's precheck in its user project |
 | M5 portability | GF180 leaf cells build and pass |
 
 M3 comes before scaling so that integration problems show up early.

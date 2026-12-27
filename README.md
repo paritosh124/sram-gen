@@ -1,6 +1,6 @@
 # sram-gen
 
-SRAM macro generator for open PDKs, first target sky130. Work in progress: it builds and checks a bitcell array, and every circuit around it: precharge, column mux, sense amplifier, data latch, write driver, wordline driver, decoders, control, replica column and flip-flops. They are placed and wired into one small, complete memory with a power grid. It has been checked with up to 64 rows, and simulated as a whole with 8 columns. Timing, abstract and Verilog models for use in a chip do not exist yet. At the hottest, highest-voltage corner point (sf, 100 °C, 1.98 V), simulation predicts that about 97% of 256 × 32 memories have no cell that fails in a read; everywhere else it is at least 99%. Nothing here has been verified on silicon.
+SRAM macro generator for open PDKs, first target sky130. Work in progress: it builds and checks a bitcell array, and every circuit around it: precharge, column mux, sense amplifier, data latch, write driver, wordline driver, decoders, control, replica column and flip-flops. They are placed and wired into one complete memory with a power grid. At its full size, 256 words of 32 bits (64 rows × 128 columns), it passes DRC, LVS, antenna and supply checks. Extracted without wire resistance, it writes and reads correctly at 50 MHz at five corner points; the slowest clock to output is 6.5 ns (ss, −40 °C, 1.62 V). Simulation with wire resistance is too slow at that size, so it covers 16 rows × 128 columns and 64 rows × 8 columns instead. Timing, abstract and Verilog models for use in a chip do not exist yet. At the hottest, highest-voltage corner point (sf, 100 °C, 1.98 V), simulation predicts that about 97% of 256 × 32 memories have no cell that fails in a read; everywhere else it is at least 99%. Nothing here has been verified on silicon.
 
 ## Run it
 
@@ -35,13 +35,13 @@ Run the tests in the same container with `pytest`.
 
 ## Rules for using the memory
 
-These come from simulation of extracted netlists without wire resistance, so the final limits will be tighter.
+The limits for the clock phases come from simulation of extracted netlists without wire resistance, so the final ones will be tighter.
 
-- **Clock:** high for at least 8 ns and low for at least 5 ns. At the slowest corner point (ss, −40 °C, 1.62 V) reads fail below 7 ns high, and below 4 ns low accesses break down and stored data can be lost. It has been simulated as a whole only at 50 MHz with equal phases.
+- **Clock:** high for at least 8 ns and low for at least 5 ns. At the slowest corner point (ss, −40 °C, 1.62 V) reads fail below 7 ns high, and below 4 ns low accesses break down and stored data can be lost. The complete memory has been simulated only at 50 MHz with equal phases, 10 ns each. Use that at full size: wire resistance makes a read there slower, which leaves little of the 8 ns.
 - **Inputs:** stable from 1 ns before the rising clock edge until 0.5 ns after it.
 - **After power-up:** write once before the first read.
 - **Neighbours:** keep other deep n-wells, such as a second memory, at least 5.5 µm from its boundary.
-- **Supplies:** connect every `vdd` and `gnd` strap on the top metal to the power grid of the chip.
+- **Supplies:** connect every `vdd` and `gnd` strap on the top metal to the power grid of the chip. With all of them connected, the supply dips by at most 1.9% in the wires of the memory. With only one of each, it was 20% at 128 columns.
 
 ## Layout of the code
 
