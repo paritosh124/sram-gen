@@ -31,7 +31,8 @@ set_routing_layers -signal met1-met5 -clock met1-met5
 global_placement -density 0.3
 detailed_placement
 global_route
-repair_antennas sky130_fd_sc_hd__diode_2 -iterations 5
+# Magic takes the metals to be thicker than the technology LEF does, and so its antenna ratios are larger
+repair_antennas sky130_fd_sc_hd__diode_2 -iterations 5 -ratio_margin 15
 check_placement -verbose
 filler_placement {sky130_fd_sc_hd__fill_1 sky130_fd_sc_hd__fill_2 sky130_fd_sc_hd__fill_4 sky130_fd_sc_hd__fill_8}
 global_connect
