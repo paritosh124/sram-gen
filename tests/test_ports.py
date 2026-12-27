@@ -114,7 +114,11 @@ def test_pins_of_a_small_memory(tmp_path):
     assert pin.keys() == {"clk", "csb", "web", "a", "din"}
     assert all(0.0017 < pin[net] < 0.03 for net in ("csb", "web", "a", "din")) and 18 * 0.0017 < pin["clk"] < 0.3
     assert 0 < m["energy"]["idle"] < m["energy"]["read"] and m["energy"]["idle"] < m["energy"]["write"]
-    assert 0 < m["leakage"]
+    # An idle cycle charges at least the clock pins. A read or write charges one of the two bitlines of each column, of some
+    # 25 fF at 16 rows, by no more than the supply, and what is around them takes a few times that.
+    assert pin["clk"] * 1.8 ** 2 < m["energy"]["idle"] < 10 * pin["clk"] * 1.8 ** 2
+    assert 32 * 0.025 * 1.8 ** 2 < min(m["energy"]["read"], m["energy"]["write"]) < max(m["energy"]["read"], m["energy"]["write"]) < 10 * 32 * 0.025 * 1.8 ** 2
+    assert m["leakage"] < 2000  # nW
 
 
 def test_wires_of_the_inputs_are_fast(tmp_path):

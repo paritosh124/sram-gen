@@ -9,6 +9,7 @@ from sramgen.verify.common import run_tool
 from test_macro import CELL, FLOP, TECH
 
 MACRO = Path(__file__).parent.parent / "macros/sram_256x32"
+POINTS = sorted(path.stem for path in (MACRO / "measured").glob("*C_*.json"))
 
 
 def test_the_committed_files_are_up_to_date(tmp_path):
@@ -20,9 +21,14 @@ def test_the_committed_files_are_up_to_date(tmp_path):
         assert (tmp_path / name).read_text() == (MACRO / name).read_text(), name
 
 
-@pytest.mark.parametrize("path", sorted(MACRO.glob("*.lib")), ids=lambda path: path.stem)
-def test_tools_read_the_files_together(path, tmp_path):
+def test_there_are_five_corners():
+    assert len(POINTS) == 5
+
+
+@pytest.mark.parametrize("point", POINTS)
+def test_tools_read_the_files_together(point, tmp_path):
     """A netlist with the memory links, its clock limits hold at 50 MHz, and every pin of the LEF is one of the Liberty file."""
+    path = MACRO / f"sram_256x32_{point}.lib"
     ports = "clk, csb, web, a, din, dout"
     (tmp_path / "chip.v").write_text(f"module chip({ports}); input clk, csb, web; input [7:0] a; input [31:0] din; output [31:0] dout;\n"
                                      f"sram_256x32 memory ({', '.join(f'.{p}({p})' for p in ports.split(', '))});\nendmodule\n")

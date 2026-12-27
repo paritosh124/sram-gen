@@ -36,5 +36,5 @@ def test_the_full_memory_works_at_its_limits(path, edges, tmp_path):
     for i, (word, bits) in enumerate(zip(expected_reads(operations), found["held"])):
         if word is not None:
             assert bits == [word >> bit & 1 for bit in range(32)], operations[i]
-    # OUT_LOAD_FF is not above the second load; a read at the shortest clock is as fast as the measured one
-    assert found["delay"] < 1.02 * max(m[f"delay_{way}"][clock][1] for way in ("rise", "fall"))
+    # Both have a load of 30 fF. A read at the shortest clock is as fast as the measured one, and the measurement is not out of date
+    assert found["delay"] == pytest.approx(max(m[f"delay_{way}"][clock][1] for way in ("rise", "fall")), rel=0.03)
