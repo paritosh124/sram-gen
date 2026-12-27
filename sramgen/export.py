@@ -11,6 +11,7 @@ class Exported:
     name: str
     size: tuple
     pins: dict  # port -> boxes on the fourth metal
+    wires: list  # boxes of all other shapes there
     rows: int
     words: int  # bits of a word
 
@@ -40,16 +41,18 @@ def export_layout(t, gds, made, out_gds) -> Exported:
 
     columns = {snap(x - x0): bus_name(net) for net, x in made.pins.items()}
     columns |= {snap(x - x0): net for net, xs in made.supplies.items() for x in xs}
-    pins = {name: [] for name in columns.values()}
+    pins, wires = {name: [] for name in columns.values()}, []
     for polygon in top.polygons:
-        if (polygon.layer, polygon.datatype) == tuple(t.layers["wire4_pin"]):
-            (a, b), (c, d) = polygon.bounding_box()
-            pins[columns[snap((a + c) / 2)]].append((snap(a), snap(b), snap(c), snap(d)))
+        layer, box = (polygon.layer, polygon.datatype), tuple(snap(v) for corner in polygon.bounding_box() for v in corner)
+        if layer == tuple(t.layers["wire4_pin"]):
+            pins[columns[snap((box[0] + box[2]) / 2)]].append(box)
+        elif layer == tuple(t.layers["wire4"]):
+            wires.append(box)
     empty = [name for name, boxes in pins.items() if not boxes]
     if empty:
         raise ValueError(f"no shape for the pins {', '.join(empty)}")
     count = lambda bus: sum(name.startswith(f"{bus}[") for name in pins)
-    return Exported(made.name, size, pins, 2 ** (count("a") - 2), count("din"))
+    return Exported(made.name, size, pins, wires, 2 ** (count("a") - 2), count("din"))
 
 
 def export_netlist(spice, name: str, out_spice) -> None:

@@ -66,11 +66,17 @@ def write_lef(t, macro, netlist: str, path) -> None:
                 raise ValueError(f"no transistor on the pin {pin}")
             lines.append(f"    {key} {area[pin]:.4f} ;")
         lines += ["    PORT", f"      LAYER {top} ;", *(f"        {rect(box)}" for box in boxes), "    END", f"  END {pin}"]
-    space = t.rules["wire4_wide_space"]
-    holes = [(a - space, b - space, c + space, d + space) for boxes in macro.pins.values() for a, b, c, d in boxes]
+    # Around each pin the router gets the space it needs beside a wide obstruction. What the macro has there on other nets
+    # stays in the way.
+    space, holes, others = t.rules["wire4_wide_space"], [], []
+    for pin in (box for boxes in macro.pins.values() for box in boxes):
+        a, b, c, d = hole = tuple(round(v + (-space, -space, space, space)[i], 3) for i, v in enumerate(pin))
+        holes.append(hole)
+        others += [(max(x0, a), max(y0, b, 0), min(x1, c), min(y1, d, macro.size[1])) for x0, y0, x1, y1 in macro.wires
+                   if x0 < c and a < x1 and y0 < d and b < y1 and not (x0 <= pin[2] and pin[0] <= x1 and y0 <= pin[3] and pin[1] <= y1)]
     lines.append("  OBS")
     for name, layer in t.lef_layers.items():
         lines.append(f"    LAYER {layer} ;")
-        lines += [f"      {rect(box)}" for box in free_boxes(macro.size, holes if layer == top else [])]
+        lines += [f"      {rect(box)}" for box in (free_boxes(macro.size, holes) + sorted({*others}) if layer == top else free_boxes(macro.size, []))]
     lines += ["  END", f"END {macro.name}", "END LIBRARY", ""]
     path.write_text("\n".join(lines))

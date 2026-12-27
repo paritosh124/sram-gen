@@ -129,7 +129,8 @@ def test_obstructions_cover_all_metal_that_is_no_pin(rows, cols, tmp_path):
             assert blocked[layer] == [(0, 0, *(round(v, 3) for v in macro.size))]
             continue
         # The router keeps its distance from an obstruction, and so it has to be able to reach the pins between them
-        assert not gdstk.boolean(made(blocked[layer]), made((a - 0.399, b - 0.399, c + 0.399, d + 0.399) for a, b, c, d in pads), "and")
+        room = TECH.rules["wire4_space"] - 0.001
+        assert not gdstk.boolean(made(blocked[layer]), made((a - room, b - room, c + room, d + room) for a, b, c, d in pads), "and")
         space = TECH.rules["wire4_wide_space"] + 0.001
         near = made((a - space, b - space, c + space, d + space) for a, b, c, d in pads)
         assert not gdstk.boolean(metal, made(blocked[layer]) + near, "not")
