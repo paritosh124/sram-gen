@@ -2,12 +2,13 @@
 import pytest
 
 from sramgen.characterize_macro import expected_reads, operate_macro
+from sramgen.verify import ToolError
+from sramgen.verify.lvs import extract, supply_nodes
 from test_macro import TECH, build
 
 PERIOD = 20  # ns, the 50 MHz of the design
-# Largest dip of a supply inside the memory that is allowed, as a part of the supply. All current enters through one strap here, while a chip
-# joins all of them, so this is the worst way to connect the memory.
-DROP = 0.08
+# Largest dip that is allowed in the supply wires inside the memory, as a part of the supply. As the README asks, the chip feeds every strap.
+DROP = 0.05
 
 
 def widen(operations, words) -> list:
@@ -44,13 +45,46 @@ POINTS = [(16, 8, "tt", 27, 1.8), (16, 8, "ss", -40, 1.62), (16, 8, "fs", 100, 1
           (64, 128, "ff", -40, 1.98), (64, 128, "sf", 100, 1.98)]
 
 
+def test_every_strap_is_fed_at_its_upper_end(tmp_path):
+    gds, _, made = build(tmp_path, 16, 8)
+    netlist = extract(gds, made.name, TECH, tmp_path / "x", capacitance=True, resistance=True)
+    fed, feet = supply_nodes(netlist, made.name, made.supplies, 0.6)
+    assert {net: len(nodes) for net, nodes in fed.items()} == {net: len(straps) for net, straps in made.supplies.items()}
+    assert all(len(set(nodes)) == len(nodes) for nodes in fed.values())
+    text = netlist.read_text()
+    assert all(f" {node} " in text for nodes in fed.values() for node in nodes)
+    # Every transistor on a supply is next to a point where the dip is measured, not only a sample of them
+    assert all(len(feet[net]) > 500 for net in ("vdd", "gnd"))
+
+
+PLACES = """scale 1000 1 500000
+rnode "vdd.t1" 0 0 0 0 0
+rnode "vdd.n1" 0 0 20 200 0
+rnode "vdd.n2" 0 0 0 1000 0
+rnode "vdd.n3" 0 0 800 2000 0
+rnode "gnd.n1" 0 0 0 3000 0
+"""
+
+
+@pytest.mark.parametrize("straps,fed", [([0.0], ["vdd.n2"]), ([4.0, 0.0], ["vdd.n3", "vdd.n2"]), ([2.0], None)])
+def test_the_highest_point_on_a_strap_is_fed(straps, fed, tmp_path):
+    netlist = tmp_path / "layout.spice"
+    netlist.write_text("R0 vdd.t1 vdd.n1 500\nR1 vdd.n1 vdd.n2 1\nR2 vdd.n2 vdd.n3 1\nR3 a.t1 a.n1 5\n")
+    (tmp_path / "top.res.ext").write_text(PLACES)
+    if fed is None:
+        with pytest.raises(ToolError, match="strap of vdd at 2"):
+            supply_nodes(netlist, "top", {"vdd": straps}, 0.6)
+    else:
+        assert supply_nodes(netlist, "top", {"vdd": straps}, 0.6) == ({"vdd": fed}, {"vdd": ["vdd.n1"]})
+
+
 @pytest.mark.parametrize("wires", ["capacitance", "resistance"])
 @pytest.mark.parametrize("point", POINTS, ids=lambda p: f"{p[0]}x{p[1]}-" + "-".join(map(str, p[2:])))
 def test_memory_returns_what_was_written(point, wires, tmp_path):
     rows, cols, corner, temp, vdd = point
     gds, _, made = build(tmp_path, rows, cols)
     operations = widen((short_program if wires == "resistance" or cols > 8 else program)(rows), cols // 4)
-    m = operate_macro(TECH, gds, made.name, operations, PERIOD, tmp_path / "sim", corner, temp, vdd,
+    m = operate_macro(TECH, gds, made, operations, PERIOD, tmp_path / "sim", corner, temp, vdd,
                       resistance=wires == "resistance", limit=2400 if cols == 8 else 20000)
     print(f"macro {made.name} extracted with {wires}, {corner} {temp}C {vdd}V, {PERIOD} ns: clock to output {m['delay']:.2f} ns, "
           f"supply drop {m['drop']}, dout {m['held']}")
