@@ -57,7 +57,7 @@ The array is a grid described in the bitcell adapter: a repeated unit of two col
 
 One known compromise: the library has no substrate strap for the lower row of each pair, so both rows use `wlstrap_p`. The versions differ in layer 33/43 only, which adds 15 nm to the poly mask along one wordline edge. In every lower row the strap has that correction on the other edge than the bitcells beside it. This is a risk for how the poly prints, so SkyWater has to be asked before tapeout.
 
-Ports: `clk`, `csb`, `web`, `addr[7:0]`, `din[31:0]`, `dout[31:0]`.
+Ports: `clk`, `csb`, `web`, `a[7:0]`, `din[31:0]`, `dout[31:0]`.
 
 ### Code layers
 
@@ -81,13 +81,19 @@ Wordline drivers must fit the row pitch. Column circuits must fit the width of f
 
 Interface timing: address, data and controls are sampled on the rising edge of `clk`. Read data is valid before the next rising edge and holds during writes. `csb` and `web` are active low.
 
-An access lasts while `clk` is high, so both clock phases have a minimum. High: the read must finish, which at ss, −40 °C, 1.62 V takes between 6 and 7 ns (control, decoders, replica and columns extracted, without wire resistance). Low: the wordline has to close and the bitlines have to be precharged again. That takes between 3 and 4 ns at the same point; a shorter phase opens the next wordline on bitlines that were not precharged. The rule for users is 8 ns high and 5 ns low, and the tests simulate accesses at those limits. With wire resistance and 128 columns the complete memory already needs 6.7 ns at 16 rows, so at full size 8 ns leaves little margin and has not been simulated; there, only 10 ns high and 10 ns low has. The clock may reach the flip-flops up to 0.1 ns later than the control block.
+An access lasts while `clk` is high, so both clock phases have a minimum. High: the read must finish, which at ss, −40 °C, 1.62 V takes between 6 and 7 ns (control, decoders, replica and columns extracted, without wire resistance). Low: the wordline has to close and the bitlines have to be precharged again. That takes between 3 and 4 ns at the same point; a shorter phase opens the next wordline on bitlines that were not precharged. The Liberty files state the limits at each corner point; at this one they are 8.32 ns high and 5.95 ns low for 256 × 32. The clock may reach the flip-flops up to 0.1 ns later than the control block.
 
 The sense amplifier alone does not keep its data: its output falls back when the clock goes low. A latch behind it, open while the sense enable is high, keeps the data until the next read.
 
 The replica column holds ordinary bitcells, because the shuttle precheck refuses the foundry's replica cell by name. Every write stores 0 in them. Before the first write since power-up they hold random data and the sense timing is undefined, so a read is allowed only after a write.
 
-Liberty files come from our own ngspice characterization scripts.
+Liberty files come from our own ngspice characterization scripts, `sramgen/characterize.py`.
+
+- **Delay, transition, power:** measured on the extracted memory at full size, without wire resistance, for three clock transitions and three loads.
+- **Wire resistance:** its cost at full size is taken as that at 64 × 8 plus that at 16 × 128, minus that at 16 × 8, which both contain. Corner points without a run at 16 × 128 (fs, sf) get the largest relative cost of the others. The runs with resistance at 16 × 128 take five hours each. They were not repeated after a correction of up to 0.05 ns to how a delay is read, so 0.055 ns was added to their delays instead. Delays then get 3% more.
+- **Clock phases:** the full memory is simulated with a high phase of 1.05 and a low phase of 0.75 times its longest delay. The files state those plus wire resistance plus 10%.
+- **Setup and hold:** measured on one flip-flop with its wires. Measured one at a time, as foundry libraries do, both limits together leave an input valid for only 0.10 to 0.16 ns, and the memory then stored wrong data. So the stated setup is longer than the shortest one by 0.1 ns and half the transition of the input. Hold is measured with an input that arrives exactly at that setup time, and it is the longest over all arriving transitions. It then gets a margin of 0.03 ns plus 0.15 times the transition.
+- **Check:** `tests/test_limits.py` simulates the full memory at the measured limits, each bit with its own times, with fast, slow and mixed edges at all five corner points.
 
 ### Netlist independence
 
@@ -103,12 +109,12 @@ The supply may dip by at most 5% in the wires of the macro. The test measures it
 
 | Rows × columns | Corner point | Dip | Clock to output |
 |---|---|---|---|
-| 16 × 8 | ff, −40 °C, 1.98 V | 1.8% | 1.97 ns |
-| 64 × 8 | ff, −40 °C, 1.98 V | 1.9% | 2.07 ns |
+| 16 × 8 | ff, −40 °C, 1.98 V | 1.8% | 1.98 ns |
+| 64 × 8 | ff, −40 °C, 1.98 V | 1.9% | 2.10 ns |
 | 16 × 32 | ff, −40 °C, 1.98 V | 1.8% | 2.06 ns |
-| 16 × 128 | ff, −40 °C, 1.98 V | 1.9% | 2.32 ns |
-| 16 × 128 | tt, 27 °C, 1.8 V | 1.2% | 3.56 ns |
-| 16 × 128 | ss, −40 °C, 1.62 V | 0.7% | 6.67 ns |
+| 16 × 128 | ff, −40 °C, 1.98 V | 1.9% | at most 2.38 ns |
+| 16 × 128 | tt, 27 °C, 1.8 V | 1.2% | at most 3.62 ns |
+| 16 × 128 | ss, −40 °C, 1.62 V | 0.7% | at most 6.73 ns |
 
 The dip does not grow with the width, because every 5 µm of width brings another strap. With one strap per supply fed instead of all, it was 20% at 128 columns (tt). The full size, 64 × 128, does not finish with wire resistance within the 6 hours of a GitHub job. The runs at 16 × 128 take 5 hours each, so no job of the regular suite has them: run them by hand after a change to the grid or the column circuits.
 
@@ -148,7 +154,7 @@ GF180 has no separate bitcell library, only bitcell layouts inside its released 
 | M1 bitcell adapter | Arrays with all edges pass DRC in both decks, LVS and read/write simulation |
 | M2 leaf cells | Each passes DRC, LVS and its own testbench, in this order: bitcell margins; column path (precharge, mux, sense amplifier, write driver); wordline driver at the 1.58 µm row pitch; decoder, flip-flops and control |
 | M3 small macro | 64 rows × 8 columns works end to end after extraction, so bitlines have their full length. New in it: wiring of decoders, control and flip-flops to the core, replica column, data latch, deep n-well ring, power grid, wire resistance |
-| M4 full macro | 256 × 32 passes all gates and exports all deliverables. Done: DRC, LVS, antenna, supplies, and simulation of the extracted netlist at five corner points. Open: Liberty, LEF and Verilog, and the shuttle's precheck in its user project |
+| M4 full macro | 256 × 32 passes all gates and exports all deliverables. Done: DRC, LVS, antenna, supplies, simulation of the extracted netlist at five corner points, Liberty, LEF and Verilog. Open: the shuttle's precheck in its user project |
 | M5 portability | GF180 leaf cells build and pass |
 
 M3 comes before scaling so that integration problems show up early.

@@ -1,0 +1,341 @@
+library (sram_256x32_sf_100C_1v98) {
+  technology (cmos);
+  delay_model : table_lookup;
+  bus_naming_style : "%s[%d]";
+  time_unit : "1ns";
+  voltage_unit : "1V";
+  current_unit : "1mA";
+  leakage_power_unit : "1nW";
+  pulling_resistance_unit : "1kohm";
+  capacitive_load_unit (1, pf);
+  slew_derate_from_library : 1.0;
+  input_threshold_pct_rise : 50.0;
+  input_threshold_pct_fall : 50.0;
+  output_threshold_pct_rise : 50.0;
+  output_threshold_pct_fall : 50.0;
+  slew_lower_threshold_pct_rise : 20.0;
+  slew_lower_threshold_pct_fall : 20.0;
+  slew_upper_threshold_pct_rise : 80.0;
+  slew_upper_threshold_pct_fall : 80.0;
+  nom_process : 1.0;
+  nom_temperature : 100;
+  nom_voltage : 1.98;
+  operating_conditions (sf_100C_1v98) {
+    process : 1.0;
+    temperature : 100;
+    voltage : 1.98;
+  }
+  default_operating_conditions : sf_100C_1v98;
+  voltage_map (vdd, 1.98);
+  voltage_map (gnd, 0.0);
+  lu_table_template (output) {
+    variable_1 : input_net_transition;
+    variable_2 : total_output_net_capacitance;
+    index_1 ("0.05000, 0.25000, 0.75000");
+    index_2 ("0.00500, 0.03000, 0.10000, 0.30000");
+  }
+  lu_table_template (constraint) {
+    variable_1 : related_pin_transition;
+    variable_2 : constrained_pin_transition;
+    index_1 ("0.05000, 0.25000, 0.75000");
+    index_2 ("0.05000, 0.25000, 0.75000");
+  }
+  type (address) {
+    base_type : array;
+    data_type : bit;
+    bit_width : 8;
+    bit_from : 7;
+    bit_to : 0;
+    downto : true;
+  }
+  type (word) {
+    base_type : array;
+    data_type : bit;
+    bit_width : 32;
+    bit_from : 31;
+    bit_to : 0;
+    downto : true;
+  }
+  cell (sram_256x32) {
+    area : 69953.20;
+    is_macro_cell : true;
+    interface_timing : true;
+    dont_touch : true;
+    dont_use : true;
+    memory () {
+      type : ram;
+      address_width : 8;
+      word_width : 32;
+    }
+    pg_pin (vdd) {
+      voltage_name : vdd;
+      pg_type : primary_power;
+    }
+    pg_pin (gnd) {
+      voltage_name : gnd;
+      pg_type : primary_ground;
+    }
+    cell_leakage_power : 19311.0;
+    leakage_power () {
+      related_pg_pin : vdd;
+      value : 19311.0;
+    }
+    pin (clk) {
+      direction : input;
+      clock : true;
+      capacitance : 0.23014;
+      max_transition : 0.75;
+      min_pulse_width_high : 4.328;
+      min_pulse_width_low : 3.091;
+      min_period : 7.419;
+      related_power_pin : vdd;
+      related_ground_pin : gnd;
+      internal_power () {
+        when : "!csb & web";
+        related_pg_pin : vdd;
+        rise_power (scalar) {
+          values ("56.8898");
+        }
+        fall_power (scalar) {
+          values ("0.0000");
+        }
+      }
+      internal_power () {
+        when : "!csb & !web";
+        related_pg_pin : vdd;
+        rise_power (scalar) {
+          values ("73.5896");
+        }
+        fall_power (scalar) {
+          values ("0.0000");
+        }
+      }
+      internal_power () {
+        when : "csb";
+        related_pg_pin : vdd;
+        rise_power (scalar) {
+          values ("4.2124");
+        }
+        fall_power (scalar) {
+          values ("0.0000");
+        }
+      }
+    }
+    pin (csb) {
+      direction : input;
+      capacitance : 0.00375;
+      max_transition : 0.75;
+      related_power_pin : vdd;
+      related_ground_pin : gnd;
+      timing () {
+        related_pin : "clk";
+        timing_type : setup_rising;
+        rise_constraint (constraint) {
+          values ( \
+            "0.16500, 0.28500, 0.49500", \
+            "0.16500, 0.28500, 0.47500", \
+            "0.22500, 0.34500, 0.53500" \
+          );
+        }
+        fall_constraint (constraint) {
+          values ( \
+            "0.26500, 0.46500, 0.93500", \
+            "0.26500, 0.46500, 0.93500", \
+            "0.30500, 0.50500, 0.99500" \
+          );
+        }
+      }
+      timing () {
+        related_pin : "clk";
+        timing_type : hold_rising;
+        rise_constraint (constraint) {
+          values ( \
+            "0.04225, 0.11225, 0.42725", \
+            "0.04225, 0.11225, 0.42725", \
+            "0.00225, 0.07225, 0.40725" \
+          );
+        }
+        fall_constraint (constraint) {
+          values ( \
+            "0.00225, -0.00775, 0.04725", \
+            "0.00225, -0.00775, 0.02725", \
+            "-0.03775, -0.04775, -0.01275" \
+          );
+        }
+      }
+    }
+    pin (web) {
+      direction : input;
+      capacitance : 0.00361;
+      max_transition : 0.75;
+      related_power_pin : vdd;
+      related_ground_pin : gnd;
+      timing () {
+        related_pin : "clk";
+        timing_type : setup_rising;
+        rise_constraint (constraint) {
+          values ( \
+            "0.16500, 0.28500, 0.49500", \
+            "0.16500, 0.28500, 0.47500", \
+            "0.22500, 0.34500, 0.53500" \
+          );
+        }
+        fall_constraint (constraint) {
+          values ( \
+            "0.26500, 0.46500, 0.93500", \
+            "0.26500, 0.46500, 0.93500", \
+            "0.30500, 0.50500, 0.99500" \
+          );
+        }
+      }
+      timing () {
+        related_pin : "clk";
+        timing_type : hold_rising;
+        rise_constraint (constraint) {
+          values ( \
+            "0.04225, 0.11225, 0.42725", \
+            "0.04225, 0.11225, 0.42725", \
+            "0.00225, 0.07225, 0.40725" \
+          );
+        }
+        fall_constraint (constraint) {
+          values ( \
+            "0.00225, -0.00775, 0.04725", \
+            "0.00225, -0.00775, 0.02725", \
+            "-0.03775, -0.04775, -0.01275" \
+          );
+        }
+      }
+    }
+    bus (a) {
+      bus_type : address;
+      direction : input;
+      capacitance : 0.00377;
+      max_transition : 0.75;
+      related_power_pin : vdd;
+      related_ground_pin : gnd;
+      timing () {
+        related_pin : "clk";
+        timing_type : setup_rising;
+        rise_constraint (constraint) {
+          values ( \
+            "0.16500, 0.28500, 0.49500", \
+            "0.16500, 0.28500, 0.47500", \
+            "0.22500, 0.34500, 0.53500" \
+          );
+        }
+        fall_constraint (constraint) {
+          values ( \
+            "0.26500, 0.46500, 0.93500", \
+            "0.26500, 0.46500, 0.93500", \
+            "0.30500, 0.50500, 0.99500" \
+          );
+        }
+      }
+      timing () {
+        related_pin : "clk";
+        timing_type : hold_rising;
+        rise_constraint (constraint) {
+          values ( \
+            "0.04225, 0.11225, 0.42725", \
+            "0.04225, 0.11225, 0.42725", \
+            "0.00225, 0.07225, 0.40725" \
+          );
+        }
+        fall_constraint (constraint) {
+          values ( \
+            "0.00225, -0.00775, 0.04725", \
+            "0.00225, -0.00775, 0.02725", \
+            "-0.03775, -0.04775, -0.01275" \
+          );
+        }
+      }
+    }
+    bus (din) {
+      bus_type : word;
+      memory_write () { address : a; clocked_on : clk; }
+      direction : input;
+      capacitance : 0.00453;
+      max_transition : 0.75;
+      related_power_pin : vdd;
+      related_ground_pin : gnd;
+      timing () {
+        related_pin : "clk";
+        timing_type : setup_rising;
+        rise_constraint (constraint) {
+          values ( \
+            "0.16500, 0.28500, 0.49500", \
+            "0.16500, 0.28500, 0.47500", \
+            "0.22500, 0.34500, 0.53500" \
+          );
+        }
+        fall_constraint (constraint) {
+          values ( \
+            "0.26500, 0.46500, 0.93500", \
+            "0.26500, 0.46500, 0.93500", \
+            "0.30500, 0.50500, 0.99500" \
+          );
+        }
+      }
+      timing () {
+        related_pin : "clk";
+        timing_type : hold_rising;
+        rise_constraint (constraint) {
+          values ( \
+            "0.04225, 0.11225, 0.42725", \
+            "0.04225, 0.11225, 0.42725", \
+            "0.00225, 0.07225, 0.40725" \
+          );
+        }
+        fall_constraint (constraint) {
+          values ( \
+            "0.00225, -0.00775, 0.04725", \
+            "0.00225, -0.00775, 0.02725", \
+            "-0.03775, -0.04775, -0.01275" \
+          );
+        }
+      }
+    }
+    bus (dout) {
+      bus_type : word;
+      direction : output;
+      max_capacitance : 0.3;
+      related_power_pin : vdd;
+      related_ground_pin : gnd;
+      memory_read () { address : a; }
+      timing () {
+        related_pin : "clk";
+        timing_type : rising_edge;
+        timing_sense : non_unate;
+        cell_rise (output) {
+          values ( \
+            "3.80417, 3.87356, 4.07220, 4.64298", \
+            "3.85830, 3.92916, 4.12800, 4.69878", \
+            "3.85923, 3.93006, 4.12890, 4.69969" \
+          );
+        }
+        rise_transition (output) {
+          values ( \
+            "0.08252, 0.16268, 0.44209, 1.24882", \
+            "0.08302, 0.16292, 0.44205, 1.24882", \
+            "0.08301, 0.16291, 0.44204, 1.24882" \
+          );
+        }
+        cell_fall (output) {
+          values ( \
+            "3.74016, 3.79051, 3.89691, 4.18257", \
+            "3.78418, 3.83467, 3.94075, 4.22647", \
+            "3.78529, 3.83580, 3.94197, 4.22760" \
+          );
+        }
+        fall_transition (output) {
+          values ( \
+            "0.07591, 0.10284, 0.20914, 0.56576", \
+            "0.07475, 0.10235, 0.20923, 0.56565", \
+            "0.07458, 0.10228, 0.20928, 0.56580" \
+          );
+        }
+      }
+    }
+  }
+}
