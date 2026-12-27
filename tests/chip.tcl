@@ -31,13 +31,9 @@ set_routing_layers -signal met1-met5 -clock met1-met5
 global_placement -density 0.3
 detailed_placement
 global_route
-# Magic takes the metals to be thicker than the technology LEF does, and so its antenna ratios are larger
-repair_antennas sky130_fd_sc_hd__diode_2 -iterations 5 -ratio_margin 15
+# Diodes, because Magic counts the wires on both sides of a jumper together, as if it were not there
+repair_antennas sky130_fd_sc_hd__diode_2 -iterations 5 -diode_only
 detailed_route -output_drc drc.rpt -output_maze maze.log -verbose 1
-for {set i 0} {$i < 3} {incr i} {
-    if {[repair_antennas sky130_fd_sc_hd__diode_2 -ratio_margin 15] == 0} { break }
-    detailed_route -output_drc drc.rpt -output_maze maze.log -verbose 1
-}
 check_placement -verbose
 filler_placement {sky130_fd_sc_hd__fill_1 sky130_fd_sc_hd__fill_2 sky130_fd_sc_hd__fill_4 sky130_fd_sc_hd__fill_8}
 global_connect
