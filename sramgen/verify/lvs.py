@@ -15,6 +15,7 @@ class LvsResult:
 DIFFERENCE = re.compile(r"property errors|port errors|failed (to match|matching|pin matching)", re.I)
 CAPACITOR = re.compile(r"^c\S*\s+(\S+)\s+(\S+)\s+([-+\d.e]+)", re.I | re.M)
 RESISTOR = re.compile(r"^r\S*\s+\S+\s+\S+\s+[\d.]+", re.I | re.M)
+RESISTOR_ENDS = re.compile(r"^r\S*\s+(\S+)\s+(\S+)\s+[\d.]+", re.I | re.M)
 NOT_COMPARED = re.compile(r"^.*black ?box.*$", re.I | re.M)
 
 
@@ -49,6 +50,39 @@ ext2spice -o {{{out}}}""", tech, workdir)
     if ideal:
         raise ToolError(f"devices without the resistance of their wire on {', '.join(sorted(ideal)[:5])}")
     return require_file(out)
+
+
+def supply_nodes(netlist: Path, top: str, straps: dict, reach: float) -> tuple:
+    """Where to feed and where to measure the supplies in a netlist with wire resistance.
+
+    `straps` maps each supply to the x of its vertical straps. Returns two maps from supply to nodes: the highest wire
+    node on every strap, at most `reach` from its middle, and the wire node beside every transistor terminal."""
+    places = {}
+    unit = None
+    for line in require_file(netlist.parent / f"{top}.res.ext").read_text().splitlines():
+        words = line.split()
+        if words[:1] == ["scale"]:
+            unit = float(words[3]) * 1e-8  # micrometres, as this version of Magic writes it
+        elif words[:1] == ["rnode"]:
+            places[words[1].strip('"').lower()] = float(words[4]) * unit, float(words[5]) * unit
+    wires, feet = {net: set() for net in straps}, {net: set() for net in straps}
+    for a, b in RESISTOR_ENDS.findall(netlist.read_text()):
+        for node, other in ((a, b), (b, a)):
+            net, _, point = node.lower().partition(".")
+            if net in straps and point.startswith("n"):
+                wires[net].add(node)
+                if other.lower().startswith(f"{net}.t"):
+                    feet[net].add(node)
+    fed = {}
+    for net, middles in straps.items():
+        known = [(*places[node.lower()], node) for node in wires[net] if node.lower() in places]
+        fed[net] = []
+        for middle in middles:
+            on_strap = [(y, node) for x, y, node in known if abs(x - middle) <= reach]
+            if not on_strap:
+                raise ToolError(f"{netlist}: no node on the strap of {net} at {middle:g}")
+            fed[net].append(max(on_strap)[1])
+    return fed, {net: sorted(nodes) for net, nodes in feet.items()}
 
 
 def subcircuit_ports(netlist, top: str) -> list:

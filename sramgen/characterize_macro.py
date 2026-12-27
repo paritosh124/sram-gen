@@ -3,18 +3,16 @@
 Netlist: the whole macro extracted from its layout with parasitic capacitance, with or without wire resistance. The supply
 rises from 0. The transistors have no mismatch, so every cell wakes up in the same state each time.
 """
-import re
-
 import numpy as np
 
 from .characterize_array import _pwl
 from .characterize_control import _steps
 from .verify import run_sim
 from .verify.common import make_dir
-from .verify.lvs import extract, subcircuit_ports
+from .verify.lvs import extract, subcircuit_ports, supply_nodes
 
 OUT_LOAD_FF = 30
-SUPPLY_NODES = 60
+FEED = 0.001  # ohm, from the chip to a strap
 RAMP = 5  # ns for the supply to rise
 
 
@@ -30,20 +28,21 @@ def expected_reads(operations: list) -> list:
     return out
 
 
-def operate_macro(t, gds, top: str, operations: list, period: float, workdir, corner, temp, vdd, setup: float = 1.0,
+def operate_macro(t, gds, made, operations: list, period: float, workdir, corner, temp, vdd, setup: float = 1.0,
                   hold: float = 0.5, resistance: bool = False, limit: int = 900) -> dict:
-    """Run ("write", address, word), ("read", address, None) and ("idle", None, None), one in each clock cycle.
+    """`made` is what build_macro returned. Run ("write", address, word), ("read", address, None) and ("idle", None, None), one in each clock cycle.
 
     Every input has its value only from `setup` before the rising clock edge until `hold` after it, and the opposite one
     at all other times. Times are in ns. Returns
     held: the bits of `dout` in every cycle, None for one that is not at one level for long enough. In the cycle of a read
     it has to be right before the next clock edge, in every other cycle all the time.
     delay: the longest time from the clock edge of a read until every bit of `dout` is right and stays so.
-    drop: with `resistance`, the largest distance in volts of a supply node from its pin, sampled at SUPPLY_NODES devices of
-    each supply; otherwise None. Every supply enters at one strap. The bitcells are not covered: Magic connects their
-    ground terminals to the pin itself, without the resistance of the array's ground wires.
+    drop: with `resistance`, the largest dip in volts of the supply wires, over the points beside all transistors; otherwise
+    None. The contacts and the diffusion of a transistor lie behind that point and are simulated, but not counted. Every
+    strap is fed once, at the upper end, which is the farthest from the circuits below the array. The bitcells are not
+    covered: Magic connects their ground terminals to the pin itself, without the resistance of the array's ground wires.
     """
-    workdir = make_dir(workdir)
+    workdir, top = make_dir(workdir), made.name
     netlist = extract(gds, top, t, workdir, capacitance=True, resistance=resistance)
     ports = subcircuit_ports(netlist, top)
     words = sum(port.startswith("dout_") for port in ports)
@@ -78,9 +77,11 @@ def operate_macro(t, gds, top: str, operations: list, period: float, workdir, co
     waves = [f"v({port})" for port in ports if port not in ("vdd", "gnd")]
     inner = []
     if resistance:
-        for supply, extreme in (("vdd", "min"), ("gnd", "max")):
-            nodes = sorted(set(re.findall(rf"\b{supply}\.t\d+", netlist.read_text())))
-            for i, node in enumerate(nodes[::max(1, len(nodes) // SUPPLY_NODES)]):
+        rules = t.rules
+        fed, feet = supply_nodes(netlist, top, made.supplies, rules["via4_size"] / 2 + rules["wire4_via4"])
+        for supply, source, extreme in (("vdd", "vdd", "min"), ("gnd", "0", "max")):
+            lines += [f"r{supply}{i} xmacro.{node} {source} {FEED}" for i, node in enumerate(fed[supply])]
+            for i, node in enumerate(feet[supply]):
                 inner.append(f"v(xmacro.{node})")
                 lines.append(f".meas tran {supply}_{i} {extreme} {inner[-1]} from={edges[0]:g}n to={end:g}n")
     # Without .save, ngspice keeps the waveform of every node

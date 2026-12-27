@@ -286,7 +286,7 @@ def build_macro(b, t, f, rows: int, cols: int, joined: int, workdir, out_gds) ->
     labelled = set()
     for net, box in shapes:
         canvas.add("wire4_pin", box, net)
-        if net not in labelled:  # one label per supply: in simulations with wire resistance all its current enters there
+        if net not in labelled:  # one label per supply is enough: all its straps are one net
             labelled.add(net)
             at = snap((box[0] + box[2]) / 2), snap((box[1] + box[3]) / 2)
             top.add(gdstk.Label(net, at, layer=layer, texttype=texttype))
