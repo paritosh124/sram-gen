@@ -40,16 +40,16 @@ def test_wire_resistance_adds_what_height_and_width_cost():
 def test_measurements_with_wires():
     m = measured()
     out = with_wires(m, WIRES, "tt")
-    assert out["delay_fall"][1][2] == pytest.approx(m["delay_fall"][1][2] + 0.5)
+    assert out["delay_fall"][1][2] == pytest.approx((m["delay_fall"][1][2] + 0.5) * 1.03)
     share = 0.5 / longest(m, slice(0, 2))
     assert out["transition_rise"][0][3] == pytest.approx(m["transition_rise"][0][3] * (1 + share))
     assert out["setup_rise"][2][1] == pytest.approx(m["setup_rise"][2][1] + 0.01)
-    assert out["hold_rise"][2][1] == pytest.approx(m["hold_rise"][2][1] + 0.02 + 0.03)  # the clock wire and a margin
+    assert out["hold_rise"][2][1] == pytest.approx(m["hold_rise"][2][1] + 0.02 + 0.03 + 0.15 * 0.25)  # the clock wire and a margin
     high, low = tried_phases(m)
     assert (high, low) == pytest.approx((1.05 * 3.5, 0.75 * 3.5))
     assert (out["high"], out["low"]) == pytest.approx((high * 1.1 * (1 + share), low * 1.1 * (1 + share)))
     part = with_wires(m, WIRES, "fs")
-    assert part["delay_rise"][0][0] == pytest.approx(3 * (1 + 0.5 / 3.2))
+    assert part["delay_rise"][0][0] == pytest.approx(3 * (1 + 0.5 / 3.2) * 1.03)
     assert m == measured()  # the measurements stay as they are
 
 
@@ -105,11 +105,14 @@ def test_sta_finds_setup_and_hold(files, pin, way):
 
 def test_sta_finds_the_limits_of_the_clock(files):
     folder, m = files
-    out = sta(folder, "report_check_types -min_period -verbose -digits 4\nreport_check_types -min_pulse_width -verbose -digits 4")
-    values = [float(v) for v in re.findall(r"-?\d+\.\d+", out)]
-    for limit in (m["high"] + m["low"], min(m["high"], m["low"]), max(m["high"], m["low"])):
-        if limit != min(m["high"], m["low"]):  # only the worst pulse is reported
-            assert any(abs(abs(v) - limit) < 1e-3 for v in values), (limit, out)
+    numbers = lambda out: [abs(float(v)) for v in re.findall(r"-?\d+\.\d+", out)]
+    assert m["high"] + m["low"] == pytest.approx(min(numbers(sta(folder, "report_check_types -min_period -verbose -digits 4")),
+                                                     key=lambda v: abs(v - m["high"] - m["low"])), abs=1e-3)
+    # Only the worst pulse is reported, so each phase in turn is the short one
+    for phase, fall in (("high", 2), ("low", 18)):
+        out = sta(folder, f"create_clock -name clk -period 20 -waveform {{0 {fall}}} [get_ports clk]\n"
+                          "report_check_types -min_pulse_width -verbose -digits 4")
+        assert any(abs(v - m[phase]) < 1e-3 for v in numbers(out)), (phase, out)
 
 
 @pytest.mark.parametrize("kind,csb,web", [("read", 0, 1), ("write", 0, 0), ("idle", 1, 1)])

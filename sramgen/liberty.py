@@ -8,7 +8,13 @@ SMALL, HIGH, WIDE = "16x8", "64x8", "16x128"
 # The clock phases that were simulated at full size, as parts of the longest delay from clock to output, and how much longer
 # than those the phases in the Liberty file are
 HIGH_PART, LOW_PART, MARGIN = 1.05, 0.75, 1.1
-HOLD_MARGIN = 0.03  # ns. The hold time was measured in steps of 0.02 ns, and a flip-flop fails at once below it
+DELAY_MARGIN = 1.03  # the cost of the wires at full size is an estimate
+
+
+def hold_margin(slew: float) -> float:
+    """In ns. The hold time was measured in steps of 0.02 ns on a flip-flop without mismatch, which fails at once below it. The
+    part with the transition time is worth a tenth of the supply on the edge of the input."""
+    return 0.03 + 0.15 * slew
 
 
 def longest(m: dict, loads: slice = slice(None)) -> float:
@@ -42,10 +48,10 @@ def with_wires(m: dict, wires: dict, point: str) -> dict:
     share = -cost if cost < 0 else cost / longest(m, slice(0, 2))
     out = dict(m)
     for way in ("rise", "fall"):
-        out[f"delay_{way}"] = [[v + (cost if cost > 0 else share * v) for v in row] for row in m[f"delay_{way}"]]
+        out[f"delay_{way}"] = [[(v + (cost if cost > 0 else share * v)) * DELAY_MARGIN for v in row] for row in m[f"delay_{way}"]]
         out[f"transition_{way}"] = [[v * (1 + share) for v in row] for row in m[f"transition_{way}"]]
         out[f"setup_{way}"] = [[v + wires["input"] for v in row] for row in m[f"setup_{way}"]]
-        out[f"hold_{way}"] = [[v + wires["clock"] + HOLD_MARGIN for v in row] for row in m[f"hold_{way}"]]
+        out[f"hold_{way}"] = [[v + wires["clock"] + hold_margin(slew) for v, slew in zip(row, m["slews"])] for row in m[f"hold_{way}"]]
     out["high"], out["low"] = (phase * MARGIN * (1 + share) for phase in tried_phases(m))
     return out
 

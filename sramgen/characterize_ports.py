@@ -146,7 +146,8 @@ def measure_constraints(t, gds, top: str, workdir, corner, temp, vdd, slews=SLEW
     the clock edge for setup, and that it rises after the edge for hold.
 
     Setup is measured with an input that stays, and then gets `setup_room`. Hold is measured with an input that comes just
-    that setup time before the clock edge, so that both limits hold together."""
+    that setup time before the clock edge, and is the longest for all transition times with which it can come. So both limits
+    hold together, also for an input that comes fast and leaves slowly."""
     workdir = make_dir(workdir)
     netlist = extract(gds, top, t, workdir, capacitance=True)
     ports = subcircuit_ports(netlist, top)
@@ -173,22 +174,28 @@ def measure_constraints(t, gds, top: str, workdir, corner, temp, vdd, slews=SLEW
             out.append(crossing(time, wave, vdd / 2, bool(bit)) - edge if taken else None)
         return out
 
-    def limits(case) -> tuple:
+    def setup_time(case) -> float:
         k, j, bit = case
-        name, slew = f"{k}{j}{bit}", slews[j]
-        found = delays(f"setup{name}", slews[k], bit, [[(edge - offset, bit, slew)] for offset in offsets])
-        setup = round(first_that_holds(offsets, found) + setup_room(slew), 3)
-        # An input that would leave before it has come does not come at all
-        found = delays(f"hold{name}", slews[k], bit, [[(edge - setup, bit, slew), (edge + offset, 1 - bit, slew)] if offset > -setup else []
-                                                      for offset in offsets])
-        return setup, first_that_holds(offsets, found)
+        found = delays(f"setup{k}{j}{bit}", slews[k], bit, [[(edge - offset, bit, slews[j])] for offset in offsets])
+        return round(first_that_holds(offsets, found) + setup_room(slews[j]), 3)
 
-    out = {f"{kind}_{way}": [[0.0] * len(slews) for _ in slews] for kind in ("setup", "hold") for way in ("rise", "fall")}
-    cases = [(k, j, bit) for k in range(len(slews)) for j in range(len(slews)) for bit in (0, 1)]
+    def hold_time(case) -> float:
+        k, j, i, bit, setup = case
+        # An input that would leave before it has come does not come at all
+        found = delays(f"hold{k}{j}{i}{bit}", slews[k], bit,
+                       [[(edge - setup, bit, slews[j]), (edge + offset, 1 - bit, slews[i])] if offset > -setup else [] for offset in offsets])
+        return first_that_holds(offsets, found)
+
+    out = {f"{kind}_{way}": [[-9.0] * len(slews) for _ in slews] for kind in ("setup", "hold") for way in ("rise", "fall")}
+    each = range(len(slews))
     with ThreadPoolExecutor(4) as pool:
-        for (k, j, bit), (setup, hold) in zip(cases, pool.map(limits, cases)):
+        cases = [(k, j, bit) for k in each for j in each for bit in (0, 1)]
+        for (k, j, bit), setup in zip(cases, pool.map(setup_time, cases)):
             out[f"setup_{'rise' if bit else 'fall'}"][k][j] = setup
-            out[f"hold_{'fall' if bit else 'rise'}"][k][j] = hold
+        cases = [(k, j, i, bit, out[f"setup_{'rise' if bit else 'fall'}"][k][j]) for k in each for j in each for i in each for bit in (0, 1)]
+        for (k, _, i, bit, _), hold in zip(cases, pool.map(hold_time, cases)):
+            row = out[f"hold_{'fall' if bit else 'rise'}"][k]
+            row[i] = max(row[i], hold)
     return out
 
 

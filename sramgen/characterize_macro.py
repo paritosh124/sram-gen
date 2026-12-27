@@ -55,7 +55,8 @@ def operate_macro(t, gds, made, operations: list, period: float, workdir, corner
 
     Every input has its value only from `setup` before the rising clock edge until `hold` after it, and the opposite one
     at all other times. The clock is high for `high`, or half of the period. Times are in ns. With `slew`, all inputs and the
-    clock change in that time from 20 % to 80 % of the supply, and all times count from half the supply; without it they
+    clock change in that time from 20 % to 80 % of the supply, and all times count from half the supply; `slew` can also be three
+    times, for the clock, for an input that comes and for one that leaves, and `setup` and `hold` two, for the bits 0 and 1. Without `slew` they
     change in 0.1 ns, and times count from the start of the clock edge and to the end of an input's change. Returns
     held: the bits of `dout` in every cycle, None for one that is not at one level for long enough. In the cycle of a read
     it has to be right before the next clock edge, in every other cycle all the time.
@@ -73,8 +74,11 @@ def operate_macro(t, gds, made, operations: list, period: float, workdir, corner
     edges = [RAMP + period * (i + 1) for i in range(len(operations))]
     end = edges[-1] + period
     high = high or period / 2
+    if slew is not None:
+        slew = slew if isinstance(slew, tuple) else (slew,) * 3
+        setup, hold = (limit if isinstance(limit, tuple) else (limit,) * 2 for limit in (setup, hold))
     clock = f"vclk clk 0 {_pwl([(e, e + high) for e in edges], vdd)}" if slew is None else \
-        ramps("clk", [(0, 0, 0), *((at, bit, slew) for e in edges for at, bit in ((e, 1), (e + high, 0)))], vdd)
+        ramps("clk", [(0, 0, 0), *((at, bit, slew[0]) for e in edges for at, bit in ((e, 1), (e + high, 0)))], vdd)
     # The default solver gives the same and takes twice as long, or more than four times with wire resistance
     lines = ["macro", ".options klu", f'.lib "{t.pdk_path(t.model_lib)}" {corner}',
              f'.include "{netlist}"', f".temp {temp}",
@@ -83,7 +87,8 @@ def operate_macro(t, gds, made, operations: list, period: float, workdir, corner
 
     def drive(net, bits):
         if slew is not None:
-            changes = [(at, value, slew) for edge, bit in zip(edges, bits) for at, value in ((edge - setup, bit), (edge + hold, 1 - bit))]
+            changes = [change for edge, bit in zip(edges, bits)
+                       for change in ((edge - setup[bit], bit, slew[1]), (edge + hold[bit], 1 - bit, slew[2]))]
             lines.append(ramps(net, [(0, 0, 0), *changes], vdd))
             return
         changes = [(0, 0)]
