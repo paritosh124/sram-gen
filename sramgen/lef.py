@@ -2,6 +2,7 @@
 from collections import defaultdict
 
 DIRECTIONS = {"dout": "OUTPUT", "vdd": "INOUT", "gnd": "INOUT"}  # everything else is an input
+SLIT = 0.1
 USES = {"clk": "CLOCK", "vdd": "POWER", "gnd": "GROUND"}
 
 
@@ -66,14 +67,17 @@ def write_lef(t, macro, netlist: str, path) -> None:
                 raise ValueError(f"no transistor on the pin {pin}")
             lines.append(f"    {key} {area[pin]:.4f} ;")
         lines += ["    PORT", f"      LAYER {top} ;", *(f"        {rect(box)}" for box in boxes), "    END", f"  END {pin}"]
-    # Around each pin the router gets the space it needs beside a wide obstruction. What the macro has there on other nets
-    # stays in the way.
+    # Around each pin the router gets the space it needs beside a wide obstruction. A wire of another net that comes closer
+    # is an obstruction of its own, with its true width: a router asks for more space beside a wide one. So a slit parts it
+    # from the obstruction beyond, too narrow for anything to be routed there.
     space, holes, others = t.rules["wire4_wide_space"], [], []
     for pin in (box for boxes in macro.pins.values() for box in boxes):
-        a, b, c, d = hole = tuple(round(v + (-space, -space, space, space)[i], 3) for i, v in enumerate(pin))
-        holes.append(hole)
-        others += [(max(x0, a), max(y0, b, 0), min(x1, c), min(y1, d, macro.size[1])) for x0, y0, x1, y1 in macro.wires
-                   if x0 < c and a < x1 and y0 < d and b < y1 and not (x0 <= pin[2] and pin[0] <= x1 and y0 <= pin[3] and pin[1] <= y1)]
+        a, b, c, d = (round(v + (-space, -space, space, space)[i], 3) for i, v in enumerate(pin))
+        holes.append((a, b, c, d))
+        for x0, y0, x1, y1 in macro.wires:
+            if x0 < c and a < x1 and y0 < d and b < y1 and not (x0 <= pin[2] and pin[0] <= x1 and y0 <= pin[3] and pin[1] <= y1):
+                holes.append((round(min(a, x0 - SLIT), 3), b, round(max(c, x1 + SLIT), 3), d))
+                others.append((x0, max(y0, b, 0), x1, min(y1, d, macro.size[1])))
     lines.append("  OBS")
     for name, layer in t.lef_layers.items():
         lines.append(f"    LAYER {layer} ;")
