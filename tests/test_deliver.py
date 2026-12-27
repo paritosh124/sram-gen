@@ -1,0 +1,63 @@
+"""The files in macros/ are what the generator writes, and timing tools read them."""
+import json
+from pathlib import Path
+
+import pytest
+
+from sramgen.deliver import deliver, main
+from sramgen.verify.common import run_tool
+from test_macro import CELL, FLOP, TECH
+
+MACRO = Path(__file__).parent.parent / "macros/sram_256x32"
+
+
+def test_the_committed_files_are_up_to_date(tmp_path):
+    names = deliver(TECH, CELL, FLOP, 64, 128, MACRO / "measured", tmp_path)
+    assert sorted(path.name for path in tmp_path.iterdir()) == sorted(names) and len(names) == 9
+    kept = {name for name in names if not name.endswith((".gds", ".spice"))}  # these two hold cells of the foundry
+    assert {path.name for path in MACRO.iterdir() if path.is_file()} == kept
+    for name in kept:
+        assert (tmp_path / name).read_text() == (MACRO / name).read_text(), name
+
+
+@pytest.mark.parametrize("path", sorted(MACRO.glob("*.lib")), ids=lambda path: path.stem)
+def test_tools_read_the_files_together(path, tmp_path):
+    """A netlist with the memory links, its clock limits hold at 50 MHz, and every pin of the LEF is one of the Liberty file."""
+    ports = "clk, csb, web, a, din, dout"
+    (tmp_path / "chip.v").write_text(f"module chip({ports}); input clk, csb, web; input [7:0] a; input [31:0] din; output [31:0] dout;\n"
+                                     f"sram_256x32 memory ({', '.join(f'.{p}({p})' for p in ports.split(', '))});\nendmodule\n")
+    techlef = TECH.pdk_path("libs.ref/sky130_fd_sc_hd/techlef/sky130_fd_sc_hd__nom.tlef")
+    (tmp_path / "run.tcl").write_text(f"""read_lef {{{techlef}}}
+read_lef {{{MACRO / 'sram_256x32.lef'}}}
+read_liberty {{{path}}}
+read_verilog chip.v
+link_design chip
+create_clock -name clk -period 20 [get_ports clk]
+set_input_delay 5 -clock clk [all_inputs -no_clocks]
+set_output_delay 5 -clock clk [all_outputs]
+set_input_transition 0.25 [all_inputs]
+set_load 0.03 [all_outputs]
+puts "slack [format %.3f [worst_slack -max]]"
+report_check_types -violators
+puts "end"
+exit
+""")
+    out = run_tool(["openroad", "-exit", "run.tcl"], tmp_path)
+    assert "ERROR" not in out and "LEF master sram_256x32 has no liberty cell" not in out, out
+    assert "WARNING STA" not in out and "WARNING ORD" not in out, out
+    assert float(out.split("slack ")[1].split()[0]) > 5
+    assert not out.split("slack ")[1].split("end")[0].split()[1:], out  # no violators
+
+
+def test_measurements_of_another_memory_are_refused(tmp_path, capsys):
+    folder = tmp_path / "measured"
+    folder.mkdir()
+    (folder / "wires.json").write_text((MACRO / "measured/wires.json").read_text())
+    point = "tt_027C_1v80.json"
+    m = json.loads((MACRO / "measured" / point).read_text())
+    (folder / point).write_text(json.dumps({**m, "macro": "sram_64x2"}))
+    files = [f"--{name}={Path(__file__).parent.parent / 'tech' / file}" for name, file in
+             (("tech", "sky130.yaml"), ("bitcell", "sky130_bitcell.yaml"), ("flop", "sky130_flop.yaml"))]
+    # As sram_64x2 the memory is right and the name of the file too, so only the size can tell
+    assert main([*files, "--rows=16", "--cols=16", f"--measured={folder}", f"--out={tmp_path / 'out'}"]) == 2
+    assert "is about sram_64x2 at tt_027C_1v80" in capsys.readouterr().err

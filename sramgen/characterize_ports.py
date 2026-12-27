@@ -195,8 +195,11 @@ def wire_delays(netlist: str, pins: list) -> dict:
     for pin in wanted:
         nodes = sorted({node for edge in edges[pin] for node in edge[:2]} - {pin})
         index = {node: i for i, node in enumerate(nodes)}
-        if not gates[pin] or not gates[pin] <= index.keys():
+        if not gates[pin] or not gates[pin] <= {pin, *nodes}:
             raise ToolError(f"{pin}: a gate without a wire to the pin")
+        if gates[pin] == {pin}:  # Magic leaves out the resistance of short wires
+            out[pin] = 0.0
+            continue
         g = np.zeros((len(nodes), len(nodes)))
         for a, b, ohm in edges[pin]:
             for one, other in ((a, b), (b, a)):
@@ -205,7 +208,7 @@ def wire_delays(netlist: str, pins: list) -> dict:
                     if other in index:
                         g[index[one], index[other]] -= 1 / ohm
         delay = np.linalg.solve(g, np.array([load.get(node, 0) for node in nodes]))
-        out[pin] = max(float(delay[index[node]]) for node in gates[pin]) * 1e9
+        out[pin] = max(float(delay[index[node]]) for node in gates[pin] - {pin}) * 1e9
     return out
 
 

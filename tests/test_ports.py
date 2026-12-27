@@ -40,6 +40,10 @@ NET = "R0 clk clk.n1 100\nR1 clk.n1 clk.t1 100\nC0 clk.t1 gnd 10f\nC1 clk.n1 vdd
 
 def test_wire_delay_is_that_of_elmore():
     assert wire_delays(NET, ["clk"]) == {"clk": pytest.approx(100 * 30e-15 * 1e9 + 100 * 20e-15 * 1e9)}
+    # Magic leaves out the resistance of a short wire, and the gate is then on the pin itself
+    assert wire_delays("X1 a clk gnd gnd n w=1 l=1\nC1 clk vdd 10f\n", ["clk"]) == {"clk": 0}
+    with pytest.raises(ToolError, match="clk: a gate without a wire"):
+        wire_delays("X1 a other gnd gnd n w=1 l=1\n", ["clk"])
     with pytest.raises(ToolError, match="clk: a gate without a wire"):
         wire_delays(NET.replace("R1 clk.n1 clk.t1", "R1 clk.n1 clk.n2"), ["clk"])
 
@@ -101,4 +105,4 @@ def test_pins_of_a_small_memory(tmp_path):
 
 def test_wires_of_the_inputs_are_fast(tmp_path):
     found = input_wires(TECH, CELL, FLOP, 16, 8, tmp_path)
-    assert 0 < found["input"] < 0.05 and 0 < found["clock"] < 0.05
+    assert 0 <= found["input"] < 0.05 and 0 <= found["clock"] < 0.05
