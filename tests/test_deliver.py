@@ -25,22 +25,22 @@ def test_there_are_five_corners():
     assert len(POINTS) == 5
 
 
-@pytest.mark.parametrize("point", POINTS)
-def test_tools_read_the_files_together(point, tmp_path):
-    """A netlist with the memory links, its clock limits hold at 50 MHz, and every pin of the LEF is one of the Liberty file."""
+def timing(point, period: float, folder: Path) -> str:
+    """What OpenROAD says about a chip that has only the memory: the slack, then everything that is violated."""
+    folder.mkdir()
     path = MACRO / f"sram_256x32_{point}.lib"
     ports = "clk, csb, web, a, din, dout"
-    (tmp_path / "chip.v").write_text(f"module chip({ports}); input clk, csb, web; input [7:0] a; input [31:0] din; output [31:0] dout;\n"
+    (folder / "chip.v").write_text(f"module chip({ports}); input clk, csb, web; input [7:0] a; input [31:0] din; output [31:0] dout;\n"
                                      f"sram_256x32 memory ({', '.join(f'.{p}({p})' for p in ports.split(', '))});\nendmodule\n")
     techlef = TECH.pdk_path("libs.ref/sky130_fd_sc_hd/techlef/sky130_fd_sc_hd__nom.tlef")
-    (tmp_path / "run.tcl").write_text(f"""read_lef {{{techlef}}}
+    (folder / "run.tcl").write_text(f"""read_lef {{{techlef}}}
 read_lef {{{MACRO / 'sram_256x32.lef'}}}
 read_liberty {{{path}}}
 read_verilog chip.v
 link_design chip
-create_clock -name clk -period 20 [get_ports clk]
-set_input_delay 5 -clock clk [all_inputs -no_clocks]
-set_output_delay 5 -clock clk [all_outputs]
+create_clock -name clk -period {period} [get_ports clk]
+set_input_delay {period / 4} -clock clk [all_inputs -no_clocks]
+set_output_delay {period / 4} -clock clk [all_outputs]
 set_input_transition 0.25 [all_inputs]
 set_load 0.03 [all_outputs]
 puts "slack [format %.3f [worst_slack -max]]"
@@ -48,11 +48,19 @@ report_check_types -violators
 puts "end"
 exit
 """)
-    out = run_tool(["openroad", "-exit", "run.tcl"], tmp_path)
+    out = run_tool(["openroad", "-exit", "run.tcl"], folder)
     assert "ERROR" not in out and "LEF master sram_256x32 has no liberty cell" not in out, out
     assert "WARNING STA" not in out and "WARNING ORD" not in out, out
-    assert float(out.split("slack ")[1].split()[0]) > 5
-    assert not out.split("slack ")[1].split("end")[0].split()[1:], out  # no violators
+    return out.split("slack ")[1].split("end")[0]
+
+
+@pytest.mark.parametrize("point", POINTS)
+def test_tools_read_the_files_together(point, tmp_path):
+    """A netlist with the memory links, every pin of the LEF is one of the Liberty file, and all limits hold at 50 MHz. With a
+    clock that is too fast the same tool finds paths, both clock phases and the period violated."""
+    good, bad = (timing(point, period, tmp_path / str(period)) for period in (20, 2))
+    assert float(good.split()[0]) > 5 and "No paths found." in good and "VIOLATED" not in good, good
+    assert float(bad.split()[0]) < 0 and "No paths found." not in bad and bad.count("VIOLATED") >= 3, bad
 
 
 def test_a_folder_of_the_user_stays(tmp_path):
