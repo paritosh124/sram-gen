@@ -49,6 +49,18 @@ def expected_reads(operations: list) -> list:
     return out
 
 
+def settling(time, wave, level: float, high: bool) -> float:
+    """From when on `wave` stays on its side of `level`: above it if `high`. Between two samples, which can be 50 ps apart, it is
+    a straight line. The first time if it is there all the time, and the last one if it is not there at the end."""
+    wrong = np.flatnonzero((wave > level) != high)
+    if not len(wrong):
+        return float(time[0])
+    i = wrong[-1]
+    if i == len(time) - 1:
+        return float(time[-1])
+    return float(time[i] + (level - wave[i]) / (wave[i + 1] - wave[i]) * (time[i + 1] - time[i]))
+
+
 def operate_macro(t, gds, made, operations: list, period: float, workdir, corner, temp, vdd, setup: float = 1.0,
                   hold: float = 0.5, resistance: bool = False, limit: int = 900, high: float = None, slew: float = None) -> dict:
     """`made` is what build_macro returned. Run ("write", address, word), ("read", address, None) and ("idle", None, None), one in each clock cycle.
@@ -135,8 +147,7 @@ def operate_macro(t, gds, made, operations: list, period: float, workdir, corner
         if kind == "read":
             during = (time > edge) & (time < edge + period)
             for bit in range(words):
-                ones = table[during, 1 + waves.index(f"v(dout_{bit})")] > vdd / 2
-                wrong = time[during][ones != bool(word >> bit & 1)]
-                delay = max(delay, wrong[-1] - edge if len(wrong) else 0)
+                wave = table[during, 1 + waves.index(f"v(dout_{bit})")]
+                delay = max(delay, settling(time[during], wave, vdd / 2, bool(word >> bit & 1)) - edge)
     drops = [vdd - value if name.startswith("vdd_") else value for name, value in m.items() if name[:4] in ("vdd_", "gnd_")]
     return {"held": held, "delay": delay, "drop": max(drops, default=None)}

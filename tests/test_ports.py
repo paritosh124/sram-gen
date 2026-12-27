@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from sramgen.characterize import input_wires
-from sramgen.characterize_macro import expected_reads, operate_macro, ramps
+from sramgen.characterize_macro import expected_reads, operate_macro, ramps, settling
 from sramgen.characterize_ports import (LOADS_PF, SLEWS, area, crossing, first_that_holds, measure_access, measure_constraints,
                                         program, setup_room, wire_delays)
 from sramgen.flop import build_flops
@@ -99,6 +99,14 @@ def test_setup_and_hold_agree_with_the_library_of_the_foundry(point, corner, tmp
                     if not fits:
                         wrong.append((kind, way, clock, i, a, b))
     assert not wrong
+
+
+def test_an_output_is_right_from_its_last_crossing_on():
+    time = np.array([1.0, 2.0, 2.05, 3.0])
+    assert settling(time, np.array([0.0, 0.8, 1.8, 1.8]), 0.9, True) == pytest.approx(2.005)
+    assert settling(time, np.array([1.8, 1.0, 0.5, 0.0]), 0.9, False) == pytest.approx(2.01)
+    assert settling(time, np.array([1.8, 1.8, 1.8, 1.8]), 0.9, True) == 1.0  # right all the time
+    assert settling(time, np.array([1.8, 1.8, 1.8, 0.0]), 0.9, True) == 3.0  # never right for good
 
 
 def test_pins_of_a_small_memory(tmp_path):
