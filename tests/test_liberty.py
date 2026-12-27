@@ -115,8 +115,8 @@ def test_sta_finds_the_limits_of_the_clock(files):
 @pytest.mark.parametrize("kind,csb,web", [("read", 0, 1), ("write", 0, 0), ("idle", 1, 1)])
 def test_sta_finds_the_power(files, kind, csb, web):
     folder, m = files
-    still = "\n".join(f"set_power_activity -input_ports {net} -activity 0 -duty {value}" for net, value in (("csb", csb), ("web", web)))
-    out = sta(folder, f"set_power_activity -global -activity 0 -duty 0\n{still}\nreport_power -digits 6")
+    still = "\n".join(f"set_case_analysis {value} [get_ports {net}]" for net, value in (("csb", csb), ("web", web)))
+    out = sta(folder, f"set_power_activity -input -activity 0 -duty 0\n{still}\nreport_power -digits 6")
     numbers = re.findall(r"\d\.\d+e[-+]\d+", next(line for line in out.splitlines() if line.startswith("Total")))
     assert float(numbers[0]) == pytest.approx(m["energy"][kind] * 1e-12 / 20e-9, rel=0.01)
     assert float(numbers[2]) == pytest.approx(m["leakage"] * 1e-9, rel=0.01)
