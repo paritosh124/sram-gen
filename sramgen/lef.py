@@ -48,6 +48,19 @@ def free_boxes(size: tuple, holes: list) -> list:
     return [tuple(box) for box in out]
 
 
+def touching(wires: list, boxes: list) -> list:
+    """Those of `wires` that are connected to `boxes`, also through each other."""
+    found, rest = [], list(wires)
+    ends = list(boxes)
+    while ends:
+        a, b, c, d = ends.pop()
+        new = [w for w in rest if w[0] <= c and a <= w[2] and w[1] <= d and b <= w[3]]
+        rest = [w for w in rest if w not in new]
+        found += new
+        ends += new
+    return found
+
+
 def write_lef(t, macro, netlist: str, path) -> None:
     """`macro` is an Exported layout and `netlist` what was extracted from it. The outline has to stay clear of other deep
     n-wells: see the README."""
@@ -66,6 +79,9 @@ def write_lef(t, macro, netlist: str, path) -> None:
             if not area.get(pin):
                 raise ValueError(f"no transistor on the pin {pin}")
             lines.append(f"    {key} {area[pin]:.4f} ;")
+            if bus != "dout":  # the side walls of the wires on the pin, which count for the antenna rule with those outside
+                around = sum(2 * (x1 - x0 + y1 - y0) for x0, y0, x1, y1 in touching(macro.wires, boxes))
+                lines.append(f"    ANTENNAPARTIALMETALSIDEAREA {around * t.rules['wire4_thickness']:.4f} LAYER {top} ;")
         lines += ["    PORT", f"      LAYER {top} ;", *(f"        {rect(box)}" for box in boxes), "    END", f"  END {pin}"]
     # Around each pin the router gets the space it needs beside a wide obstruction. A wire of another net that comes closer
     # is an obstruction of its own, with its true width: a router asks for more space beside a wide one. So a slit parts it
