@@ -26,7 +26,7 @@ SUPPLY = {"vdd": "vdd", "gnd": "gnd", "vpb": "vdd", "vnb": "gnd"}
 CHANNEL = 9.0  # column circuits to logic
 SPACE = 3.0  # between other blocks
 PINS = 3.5  # below the flip-flops
-# The delay of the replica wordline in the control block fits this size. The complete memory was simulated with 8 columns.
+# The delay of the replica wordline in the control block fits this size, and the complete memory was simulated at it.
 MAX_ROWS, MAX_COLS = 64, 128
 
 

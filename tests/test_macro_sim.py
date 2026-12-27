@@ -39,10 +39,13 @@ def test_what_the_programs_should_show():
     assert widen([("write", 3, 0b01), ("write", 2, 0b10), ("read", 3, None)], 8) == [("write", 3, 0x55), ("write", 2, 0xaa), ("read", 3, None)]
 
 
-POINTS = [(16, 8, "tt", 27, 1.8), (16, 8, "ss", -40, 1.62), (16, 8, "fs", 100, 1.62), (16, 8, "ff", -40, 1.98),
-          (16, 8, "sf", 100, 1.98), (64, 8, "tt", 27, 1.8), (64, 8, "ss", -40, 1.62), (64, 8, "fs", 100, 1.62),
-          (64, 128, "tt", 27, 1.8), (64, 128, "ss", -40, 1.62), (64, 128, "fs", 100, 1.62),
-          (64, 128, "ff", -40, 1.98), (64, 128, "sf", 100, 1.98)]
+CORNERS = [("tt", 27, 1.8), ("ss", -40, 1.62), ("fs", 100, 1.62), ("ff", -40, 1.98), ("sf", 100, 1.98)]
+SMALL = [(16, 8, *corner) for corner in CORNERS] + [(64, 8, *corner) for corner in CORNERS[:3]]
+FULL = [(64, 128, *corner) for corner in CORNERS]
+# With wire resistance the full size does not finish in six hours. These have its full width, and SMALL has its full height.
+# The ones with 128 columns take about five hours each and are in no job on GitHub.
+WIDE = [(16, 32, *CORNERS[3])] + [(16, 128, *CORNERS[i]) for i in (0, 1, 3)]
+CASES = [(point, "capacitance") for point in SMALL + FULL] + [(point, "resistance") for point in SMALL + WIDE]
 
 
 def test_every_strap_is_fed_at_its_upper_end(tmp_path):
@@ -78,8 +81,7 @@ def test_the_highest_point_on_a_strap_is_fed(straps, fed, tmp_path):
         assert supply_nodes(netlist, "top", {"vdd": straps}, 0.6) == ({"vdd": fed}, {"vdd": ["vdd.n1"]})
 
 
-@pytest.mark.parametrize("wires", ["capacitance", "resistance"])
-@pytest.mark.parametrize("point", POINTS, ids=lambda p: f"{p[0]}x{p[1]}-" + "-".join(map(str, p[2:])))
+@pytest.mark.parametrize("point,wires", CASES, ids=["{}x{}-{}-{}-{}-".format(*point) + wires for point, wires in CASES])
 def test_memory_returns_what_was_written(point, wires, tmp_path):
     rows, cols, corner, temp, vdd = point
     gds, _, made = build(tmp_path, rows, cols)
