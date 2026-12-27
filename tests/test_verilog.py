@@ -84,8 +84,8 @@ def test_model_passes_a_march_test(rows, words, tmp_path):
 
 
 @pytest.mark.parametrize("change", [
-    ("memory[a] <= sure ? din", "memory[a & ~1] <= sure ? din"),  # an address bit without effect
-    ("memory[a] <= sure ? din", "memory[a] <= sure ? {din[1], din[1:0] >> 1}"),
+    ("memory[a] <=", "memory[a & ~1] <="),  # an address bit without effect
+    (" ? din :", " ? {din[1], din[1:0] >> 1} :"),
     ("? memory[a] :", "? memory[a] | 1 :"),
 ], ids=["address", "data", "stuck"])
 def test_the_march_test_notices_a_fault(change, tmp_path):
@@ -172,7 +172,8 @@ def test_without_supplies_there_is_no_access(tmp_path):
     for folder, vdd, seen in ((tmp_path, "1'b1", "10"), (tmp_path / "bad", "1'bz", "xx")):
         name = model(folder, 16, 2)
         (folder / "model.v").write_text("`define USE_POWER_PINS\n" + (folder / "model.v").read_text())
-        bench = CLOCKS.format(name=name, more=more, power=f", .vdd({vdd}), .gnd(1'b0)")
+        bench = CLOCKS.format(name=name, more=more, power=", .vdd(vdd), .gnd(gnd)")
+        bench = bench.replace("module bench;", f"module bench; wire vdd = {vdd}, gnd = 1'b0;")
         assert f"then {seen}" in simulate(folder, bench)
 
 

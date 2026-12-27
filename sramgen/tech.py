@@ -16,6 +16,7 @@ class Tech:
     voltages: list
     mismatch: str
     nominal: list  # corner, temperature, voltage
+    foundry_prefix: str  # start of the name of every cell and model of the foundry
     device_prefix: str  # start of the name of every device model
     core_device_prefix: str  # the same for the models that only bitcells may use
     model_lib: str

@@ -3,6 +3,8 @@ from collections import defaultdict
 
 DIRECTIONS = {"dout": "OUTPUT", "vdd": "INOUT", "gnd": "INOUT"}  # everything else is an input
 SLIT = 0.1
+KEEP_OUT = ("The n-well ring of this macro ends at its outline, which this file cannot tell a tool. Keep all other cells 6 um",
+            "away. Then their n-wells and deep n-wells are far enough from those of the macro.")
 USES = {"clk": "CLOCK", "vdd": "POWER", "gnd": "GROUND"}
 
 
@@ -62,13 +64,12 @@ def touching(wires: list, boxes: list) -> list:
 
 
 def write_lef(t, macro, netlist: str, path) -> None:
-    """`macro` is an Exported layout and `netlist` what was extracted from it. The outline has to stay clear of other deep
-    n-wells: see the README."""
+    """`macro` is an Exported layout and `netlist` what was extracted from it."""
     gates, diffusion = pin_areas(netlist, list(macro.pins))
     number = lambda v: f"{v:.3f}".rstrip("0").rstrip(".")
     rect = lambda box: f"RECT {' '.join(number(v) for v in box)} ;"
     top = t.lef_layers["wire4"]
-    lines = ["VERSION 5.7 ;", 'BUSBITCHARS "[]" ;', 'DIVIDERCHAR "/" ;', f"MACRO {macro.name}", "  CLASS BLOCK ;",
+    lines = [f"# {line}" for line in KEEP_OUT] + ["VERSION 5.7 ;", 'BUSBITCHARS "[]" ;', 'DIVIDERCHAR "/" ;', f"MACRO {macro.name}", "  CLASS BLOCK ;",
              f"  FOREIGN {macro.name} 0 0 ;", "  ORIGIN 0 0 ;", f"  SIZE {number(macro.size[0])} BY {number(macro.size[1])} ;",
              "  SYMMETRY X Y ;"]
     for pin, boxes in macro.pins.items():
@@ -79,9 +80,9 @@ def write_lef(t, macro, netlist: str, path) -> None:
             if not area.get(pin):
                 raise ValueError(f"no transistor on the pin {pin}")
             lines.append(f"    {key} {area[pin]:.4f} ;")
-            if bus != "dout":  # the side walls of the wires on the pin, which count for the antenna rule with those outside
-                around = sum(2 * (x1 - x0 + y1 - y0) for x0, y0, x1, y1 in touching(macro.wires, boxes))
-                lines.append(f"    ANTENNAPARTIALMETALSIDEAREA {around * t.rules['wire4_thickness']:.4f} LAYER {top} ;")
+            # The side walls of the wires on the pin count for the antenna rule with those outside
+            around = sum(2 * (x1 - x0 + y1 - y0) for x0, y0, x1, y1 in touching(macro.wires, boxes))
+            lines.append(f"    ANTENNAPARTIALMETALSIDEAREA {around * t.rules['wire4_thickness']:.4f} LAYER {top} ;")
         lines += ["    PORT", f"      LAYER {top} ;", *(f"        {rect(box)}" for box in boxes), "    END", f"  END {pin}"]
     # Around each pin the router gets the space it needs beside a wide obstruction. A wire of another net that comes closer
     # is an obstruction of its own, with its true width: a router asks for more space beside a wide one. So a slit parts it

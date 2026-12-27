@@ -1,4 +1,6 @@
-"""The layout of a macro as a chip gets it: corner at the origin, an outline, and bus names such as a[3] for a_3."""
+"""The layout and netlist of a macro as a chip gets them: corner at the origin, an outline, bus names such as a[3] for a_3, and
+cells whose names no other macro has."""
+import re
 from dataclasses import dataclass
 
 import gdstk
@@ -21,6 +23,12 @@ def bus_name(port: str) -> str:
     return f"{head}[{bit}]" if head and bit.isdigit() else port
 
 
+def own_name(t, cell: str, macro: str) -> str:
+    """The name of a cell in the files of `macro`. A chip merges files by the names of their cells, so only those of the
+    foundry, which are the same everywhere, keep theirs."""
+    return cell if cell == macro or cell.startswith(t.foundry_prefix) else f"{macro}_{cell}"
+
+
 def export_layout(t, gds, made, out_gds) -> Exported:
     """Write a moved copy of the layout `gds` of the macro `made`. The circuits are the same."""
     library = gdstk.read_gds(gds)
@@ -37,6 +45,8 @@ def export_layout(t, gds, made, out_gds) -> Exported:
         label.text = bus_name(label.text)
     outline = t.layers["outline"]
     top.add(gdstk.rectangle((0, 0), size, layer=outline[0], datatype=outline[1]))
+    for cell in library.cells:
+        cell.name = own_name(t, cell.name, made.name)
     library.write_gds(out_gds)
 
     columns = {snap(x - x0): bus_name(net) for net, x in made.pins.items()}
@@ -55,7 +65,7 @@ def export_layout(t, gds, made, out_gds) -> Exported:
     return Exported(made.name, size, pins, wires, 2 ** (count("a") - 2), count("din"))
 
 
-def export_netlist(spice, name: str, out_spice) -> None:
+def export_netlist(t, spice, name: str, out_spice) -> None:
     """The schematic, whose top circuit gets bus names for its ports."""
     text = spice.read_text()
     head, found, tail = text.rpartition(f".subckt {name} ")
@@ -64,4 +74,15 @@ def export_netlist(spice, name: str, out_spice) -> None:
     header, _, body = tail.partition("\n")
     renamed = {port: bus_name(port) for port in header.split()}
     lines = [" ".join(renamed.get(word, word) for word in line.split(" ")) for line in body.splitlines()]
-    out_spice.write_text("\n".join([f"{head}{found}{' '.join(renamed.values())}", *lines, ""]))
+    text = "\n".join([f"{head}{found}{' '.join(renamed.values())}", *lines, ""])
+    circuits = {cell: own_name(t, cell, name) for cell in re.findall(r"^\.subckt (\S+)", text, re.M | re.I)}
+
+    def rename(line: str) -> str:
+        """A net can have the name of a circuit, so only the word in the place of the circuit counts."""
+        words = line.split(" ")
+        at = 1 if line.lower().startswith((".subckt ", ".ends ")) else max((i for i, word in enumerate(words) if word and "=" not in word), default=0)
+        if at and line[0] in ".xX+":
+            words[at] = circuits.get(words[at], words[at])
+        return " ".join(words)
+
+    out_spice.write_text("\n".join(map(rename, text.split("\n"))))

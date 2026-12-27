@@ -1,8 +1,8 @@
 """Write the files a chip needs from this memory: python -m sramgen.deliver --help"""
 import argparse
 import json
-import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 from .bitcell import load_bitcell
@@ -23,13 +23,16 @@ def deliver(t, b, flop, rows: int, cols: int, measured, out: Path) -> list:
     """GDS, SPICE, LEF and Verilog, and a Liberty file for every corner point in the folder `measured`, if there is one.
     Returns the names of the files."""
     out.mkdir(parents=True, exist_ok=True)
-    work = out / "work"
-    work.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out) as work:
+        return _deliver(t, b, flop, rows, cols, measured, out, Path(work).resolve())
+
+
+def _deliver(t, b, flop, rows: int, cols: int, measured, out: Path, work: Path) -> list:
     made = build_macro(b, t, flop, rows, cols, REPLICA_CELLS, work, work / "macro.gds")
     macro_circuit(b, t, flop, rows, cols, REPLICA_CELLS, work).write_spice(work / "macro.spice")
     file = lambda end: out / f"{made.name}{end}"
     macro = export_layout(t, work / "macro.gds", made, file(".gds"))
-    export_netlist(work / "macro.spice", made.name, file(".spice"))
+    export_netlist(t, work / "macro.spice", made.name, file(".spice"))
     write_lef(t, macro, extract(file(".gds"), made.name, t, work / "pins").read_text(), file(".lef"))
     write_verilog(macro, file(".v"))
     names = [file(end).name for end in (".gds", ".spice", ".lef", ".v")]
@@ -42,7 +45,6 @@ def deliver(t, b, flop, rows: int, cols: int, measured, out: Path) -> list:
                 raise ValueError(f"{path} is about {m['macro']} at {corner_name(*point)}")
             names.append(f"{made.name}_{corner_name(*point)}.lib")
             write_liberty(macro, with_wires(m, wires, corner_name(*point)), *point, out / names[-1])
-    shutil.rmtree(work)
     return names
 
 
