@@ -67,7 +67,7 @@ def export_layout(t, gds, made, out_gds) -> Exported:
 
 def export_netlist(t, spice, name: str, out_spice) -> None:
     """The schematic, whose top circuit gets bus names for its ports."""
-    text = spice.read_text()
+    text = re.sub(r"\n\+ *", " ", spice.read_text())  # each device on one line
     head, found, tail = text.rpartition(f".subckt {name} ")
     if not found:
         raise ValueError(f"{spice}: no circuit {name}")
@@ -81,7 +81,7 @@ def export_netlist(t, spice, name: str, out_spice) -> None:
         """A net can have the name of a circuit, so only the word in the place of the circuit counts."""
         words = line.split(" ")
         at = 1 if line.lower().startswith((".subckt ", ".ends ")) else max((i for i, word in enumerate(words) if word and "=" not in word), default=0)
-        if at and line[0] in ".xX+":
+        if at and line[0] in ".xX":
             words[at] = circuits.get(words[at], words[at])
         return " ".join(words)
 

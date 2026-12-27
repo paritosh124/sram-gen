@@ -74,6 +74,15 @@ def test_the_exported_layout_matches_the_exported_netlist(rows, cols, tmp_path):
     assert run_lvs(chip, macro.name, spice, TECH, tmp_path / "lvs").match
 
 
+def test_only_circuits_get_the_name_of_the_macro(tmp_path):
+    (tmp_path / "in").write_text(".subckt write a hold\nX1 a hold\n+ w sky130_fd_pr__nf w=1\n.ends write\n.subckt hold q\n.ends\n"
+                                 ".subckt top a_0 write\nx0 a_0 write write\nx1 write\n+ hold\n.ends\n")
+    export_netlist(TECH, tmp_path / "in", "top", tmp_path / "out")
+    assert (tmp_path / "out").read_text() == (
+        ".subckt top_write a hold\nX1 a hold w sky130_fd_pr__nf w=1\n.ends top_write\n.subckt top_hold q\n.ends\n"
+        ".subckt top a[0] write\nx0 a[0] write top_write\nx1 write top_hold\n.ends\n")
+
+
 def test_two_sizes_in_one_chip_share_only_cells_of_the_foundry(tmp_path):
     """A chip merges layouts by the names of their cells, and netlists too."""
     names = []
