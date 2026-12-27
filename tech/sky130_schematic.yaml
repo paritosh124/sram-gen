@@ -1,0 +1,68 @@
+# Places of the transistors of the foundry's cells on their schematics, in the order of the netlist: x, y and the side of the
+# gate (l, r, u, d). The same for every pin with its side of the circuit. See CELLS in sramgen/schematic.py.
+sky130_fd_bd_sram__sram_sp_cell_opt1: &bitcell
+  places:
+    - [16, 1, u]  # access transistor of br
+    - [-6, -5, r]
+    - [-16, 1, u]  # access transistor of bl
+    - [-11, 12, u]  # these two PFETs have source and drain on one net: they only load the wordline
+    - [11, 12, u]
+    - [6, 7, l]
+    - [-6, 7, r]
+    - [6, -5, l]
+  ports:
+    WL: [-24, 17, l]
+    BL: [-22, -11, d]
+    BR: [22, -11, d]
+sky130_fd_bd_sram__sram_sp_cell_opt1a: *bitcell
+sky130_fd_bd_sram__sram_sp_colend: &colend
+  places:
+    - [0, 0, d]
+  ports:
+    BL1: [6, -5, d]
+    BL0: [-6, -5, d]
+sky130_fd_bd_sram__sram_sp_colenda: *colend
+sky130_fd_sc_hd__dfxtp_2:
+  names:
+    a_27_47#: clk_b
+    a_193_47#: clk_i
+    a_381_47#: d_b
+    a_466_413#: first
+    a_634_159#: first_b
+    a_561_413#: first_x
+    a_592_47#: first_y
+    a_891_413#: second
+    a_1059_315#: second_b
+    a_975_413#: second_x
+    a_1017_47#: second_y
+  places:
+    - [80, -12, l]
+    - [94, -4, l]
+    - [36, -12, l]
+    - [64, 4, u]
+    - [18, 4, u]
+    - [4, 4, l]
+    - [48, 4, l]
+    - [48, -4, l]
+    - [80, -24, l]
+    - [94, 4, l]
+    - [110, 4, l]
+    - [36, -6, l]
+    - [122, 4, l]
+    - [80, -18, l]
+    - [64, -4, d]
+    - [36, -24, l]
+    - [36, -18, l]
+    - [14, -34, l]
+    - [18, -4, d]
+    - [2, -34, l]
+    - [2, -26, l]
+    - [110, -4, l]
+    - [14, -26, l]
+    - [4, -4, l]
+    - [80, -6, l]
+    - [122, -4, l]
+  ports:
+    CLK: [-6, -30, l]
+    D: [-6, 0, l]
+    Q: [130, 0, r]

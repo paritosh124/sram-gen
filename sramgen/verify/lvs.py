@@ -143,10 +143,18 @@ def run_lvs(gds: Path, top: str, netlist: Path, tech, workdir: Path) -> LvsResul
     # Netgen splits its arguments on spaces, so it gets plain names relative to workdir. Copy the schematic
     # first: it may have the name the extractor writes to.
     (workdir / "schematic.spice").write_bytes(require_file(netlist).read_bytes())
-    layout = extract(gds, top, tech, workdir)
+    return compare(extract(gds, top, tech, workdir), workdir / "schematic.spice", top, tech, workdir)
+
+
+def compare(found: Path, wanted: Path, top: str, tech, workdir: Path) -> LvsResult:
+    """Two netlists of the same circuit."""
+    workdir = make_dir(workdir)
+    for netlist, name in ((found, "layout.spice"), (wanted, "schematic.spice")):
+        if require_file(netlist) != workdir / name:
+            (workdir / name).write_bytes(require_file(netlist).read_bytes())
     log = workdir / "lvs.txt"
     log.unlink(missing_ok=True)
-    run_tool(["netgen", "-batch", "lvs", f"{layout.name} {top}", f"schematic.spice {top}",
+    run_tool(["netgen", "-batch", "lvs", f"layout.spice {top}", f"schematic.spice {top}",
               str(tech.pdk_path(tech.netgen_setup)), log.name], workdir)
     text = require_file(log).read_text()
     if "Final result:" not in text:

@@ -35,11 +35,13 @@ A test places the memory in a small chip with OpenROAD and routes it. The result
 | A layout | `layout/*.png` | Any picture viewer |
 | A layout, with layers and zoom | `layout/*.gds`, then File > Load Layer Properties > `layers.lyp` | KLayout |
 | The complete memory | `layout/memory.gds` or `.png` | KLayout, any picture viewer |
-| The transistors of a circuit | `circuit/*.png`, or the netlist `circuit/*.spice` | Any picture viewer, a text editor |
+| The netlist of a circuit | `circuit/*.spice` | A text editor |
+| The schematics of the 256 × 32 memory, from its blocks down to the transistors | `sram_256x32.sch` in the `schematics` artifact | xschem |
+| The same schematics as pictures | `pictures/*.svg` in the `schematics` artifact | A web browser |
 | Waveforms of the array | `waves.png` in the `array` artifact | Any picture viewer |
 | Waveforms, with zoom | `sim/waves.raw` in the `array` artifact, then `plot v(bl_0) v(br_0)` | ngspice |
 
-ngspice simulates netlists and plots waveforms. It does not draw schematics.
+Start xschem in the folder of the sheets, because it looks there for their symbols: `xschem sram_256x32.sch`. Select a box and press `e` to see what is inside, and Ctrl+e to return. The sheets are drawn from the SPICE netlist of the memory by `python3 -m sramgen.schematic --help`. They need no PDK. A test lets xschem write a netlist from them and compares it with the original in Netgen, for the whole memory and for every circuit alone. A sheet draws parallel copies as one: `x0_[0..127]` stands for 128 cells.
 
 Run the tests in the same container with `pytest`.
 

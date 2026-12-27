@@ -1,4 +1,4 @@
-"""Write every circuit of the memory with a picture of its layout and one of its transistors: python -m sramgen.view --help"""
+"""Write every circuit of the memory as layout, picture of the layout and netlist: python -m sramgen.view --help"""
 import argparse
 import shutil
 import sys
@@ -17,7 +17,7 @@ from .column import build_columns
 from .flop import build_flops, flop_circuit, load_flop
 from .logic import build_logic, column_decoder, control, decoder
 from .macro import build_macro
-from .render import draw_circuit, render
+from .render import render
 from .replica import REPLICA_CELLS, build_replica
 from .row import build_rows
 from .tech import load_tech
@@ -56,8 +56,6 @@ def write_all(t, b, flop, out: Path, rows: int, cols: int, memory_rows: int) -> 
     for name in names:
         render(layouts / f"{name}.gds", layouts / f"{name}.png", t, out / "render")
     shutil.rmtree(out / "render")
-    for name in ("precharge", "mux", "sense", "hold", "write", "row_nand", "row_drive", *(block.name for block in blocks)):
-        draw_circuit(circuits / f"{name}.spice", name, circuits / f"{name}.png")
     return names
 
 

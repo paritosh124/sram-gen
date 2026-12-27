@@ -20,7 +20,7 @@ jobs:
           - {name: array, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_array.py}
           - {name: noise margin, run: pytest -v -rP -p no:cacheprovider tests/test_margins.py -k "noise_margin_holds"}
           - {name: margins, run: pytest -v -rP -p no:cacheprovider tests/test_margins.py -k "not noise_margin_holds"}
-          - {name: rest, run: pytest -n 4 -v -rP -p no:cacheprovider --ignore tests/test_cell_sim.py --ignore tests/test_array.py --ignore tests/test_margins.py --ignore tests/test_column.py --ignore tests/test_core.py --ignore tests/test_logic.py --ignore tests/test_flop.py --ignore tests/test_replica.py --ignore tests/test_macro.py --ignore tests/test_macro_sim.py --ignore tests/test_export.py --ignore tests/test_chip.py --ignore tests/test_deliver.py --ignore tests/test_ports.py --ignore tests/test_limits.py}
+          - {name: rest, run: pytest -n 4 -v -rP -p no:cacheprovider --ignore tests/test_cell_sim.py --ignore tests/test_array.py --ignore tests/test_margins.py --ignore tests/test_column.py --ignore tests/test_core.py --ignore tests/test_logic.py --ignore tests/test_flop.py --ignore tests/test_replica.py --ignore tests/test_macro.py --ignore tests/test_macro_sim.py --ignore tests/test_export.py --ignore tests/test_chip.py --ignore tests/test_deliver.py --ignore tests/test_ports.py --ignore tests/test_limits.py --ignore tests/test_schematic.py}
           - {name: columns, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_column.py}
           - {name: core, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_core.py}
           - {name: logic, run: pytest -n 4 -v -rP -p no:cacheprovider tests/test_logic.py tests/test_flop.py tests/test_replica.py -k "not accesses"}
@@ -47,8 +47,10 @@ jobs:
           - {name: limits fs, minutes: 180, run: pytest -v -rP -p no:cacheprovider -n 3 tests/test_limits.py -k "fs_"}
           - {name: limits ff, minutes: 180, run: pytest -v -rP -p no:cacheprovider -n 3 tests/test_limits.py -k "ff_"}
           - {name: limits sf, minutes: 180, run: pytest -v -rP -p no:cacheprovider -n 3 tests/test_limits.py -k "sf_"}
+          - {name: schematics, run: pytest -v -rP -p no:cacheprovider -n 4 --durations=10 tests/test_schematic.py}
           - {name: build, artifact: array, run: python3 -m sramgen --tech tech/sky130.yaml --bitcell tech/sky130_bitcell.yaml --rows 4 --cols 4 --out build}
           - {name: view, artifact: circuits-and-layouts, run: python3 -m sramgen.view --tech tech/sky130.yaml --bitcell tech/sky130_bitcell.yaml --flop tech/sky130_flop.yaml --out build}
+          - {name: sheets for xschem, artifact: schematics, run: python3 -m sramgen.deliver --tech tech/sky130.yaml --bitcell tech/sky130_bitcell.yaml --flop tech/sky130_flop.yaml --out work && python3 -m sramgen.schematic work/sram_256x32.spice --cells tech/sky130_schematic.yaml --out build --pictures}
           - {name: full size, artifact: array-full-size, run: python3 -m sramgen --tech tech/sky130.yaml --bitcell tech/sky130_bitcell.yaml --rows 64 --cols 128 --no-sim --out build}
     name: ${{ matrix.name }}
     steps:
