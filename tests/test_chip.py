@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from sramgen.lef import write_lef
-from sramgen.verify import run_drc
+from sramgen.verify import run_antenna, run_drc
 from sramgen.verify.common import run_tool
 from sramgen.verify.lvs import extract
 from test_export import exported
@@ -73,3 +73,4 @@ def test_a_chip_around_the_memory_is_clean(rows, cols, tmp_path):
         ours = [v for v in found if not CELL.allows(v)]
         print(number, len(found), sorted({(v.rule, v.cell) for v in ours}))
         assert not ours, ours[:5]
+    assert run_antenna(tmp_path / "merged.gds", "chip", TECH, tmp_path / "antenna") == []

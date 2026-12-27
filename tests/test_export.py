@@ -87,6 +87,7 @@ def read_lef(text: str) -> tuple:
             pin = None
         elif words[0].startswith("ANTENNA"):
             pin[words[0]] = float(words[1])
+            assert words[2:] in ([], ["LAYER", TECH.lef_layers["wire4"]])
         elif words[0] == "LAYER":
             layer = words[1]
         elif words[0] == "RECT":
@@ -112,6 +113,21 @@ def test_lef_agrees_with_the_one_magic_writes(rows, cols, tmp_path):
             assert pin[key] == pytest.approx(magic[name][key], rel=0.01), name
             (box,) = pin["boxes"]
             assert box[1] == 0 and any(a <= box[0] + 1e-3 and b <= 1e-3 and c >= box[2] - 1e-3 and d >= box[3] - 1e-3 for a, b, c, d in magic[name]["boxes"]), name
+
+
+@sizes
+def test_lef_tells_the_metal_that_the_pins_have_inside(rows, cols, tmp_path):
+    """It counts towards the antenna limit on the metal of the pins, together with what the router adds there."""
+    macro, chip, *_ = exported(tmp_path, rows, cols)
+    write_lef(TECH, macro, extract(chip, macro.name, TECH, tmp_path / "x").read_text(), tmp_path / "ours.lef")
+    metal = gdstk.boolean(shapes(chip, macro.name, "wire4"), [], "or")
+    inputs = {name: pin for name, pin in read_lef((tmp_path / "ours.lef").read_text())[0].items() if "ANTENNAGATEAREA" in pin}
+    assert len(inputs) == 3 + (4 * rows).bit_length() - 1 + cols // 4
+    for name, pin in inputs.items():
+        ((x0, y0, x1, y1),) = pin["boxes"]
+        (wire,) = [p for p in metal if p.contain(((x0 + x1) / 2, (y0 + y1) / 2))]
+        side = wire.perimeter() * 0.8  # its thickness in the technology LEF
+        assert side <= pin.get("ANTENNAPARTIALMETALSIDEAREA", 0) + 0.01 < 1.3 * side + 0.01, name
 
 
 @sizes
