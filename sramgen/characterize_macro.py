@@ -120,8 +120,8 @@ def operate_macro(t, gds, made, operations: list, period: float, workdir, corner
         if kind == "read":
             during = (time > edge) & (time < edge + period)
             for bit in range(words):
-                high = table[during, 1 + waves.index(f"v(dout_{bit})")] > vdd / 2
-                wrong = time[during][high != bool(word >> bit & 1)]
+                ones = table[during, 1 + waves.index(f"v(dout_{bit})")] > vdd / 2
+                wrong = time[during][ones != bool(word >> bit & 1)]
                 delay = max(delay, wrong[-1] - edge if len(wrong) else 0)
     drops = [vdd - value if name.startswith("vdd_") else value for name, value in m.items() if name[:4] in ("vdd_", "gnd_")]
     return {"held": held, "delay": delay, "drop": max(drops, default=None)}

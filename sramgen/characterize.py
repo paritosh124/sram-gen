@@ -40,6 +40,8 @@ def rounded(value):
         return {key: rounded(v) for key, v in value.items()}
     if isinstance(value, list):
         return [rounded(v) for v in value]
+    if isinstance(value, str):
+        return value
     return float(f"{value:.6g}")
 
 
@@ -60,7 +62,9 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     try:
         parts = load_tech(args.tech), load_bitcell(args.bitcell), load_flop(args.flop), args.rows, args.cols
-        found = measure(*parts, (args.corner, args.temp, args.vdd), work) if args.corner else input_wires(*parts, work)
+        point = args.corner, args.temp, args.vdd
+        found = {"macro": f"sram_{4 * args.rows}x{args.cols // 4}", "corner": args.corner, "temp": args.temp, "vdd": args.vdd,
+                 **measure(*parts, point, work)} if args.corner else input_wires(*parts, work)
     except (ToolError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
