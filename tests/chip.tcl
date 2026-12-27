@@ -30,6 +30,8 @@ place_pins -hor_layers met3 -ver_layers met2
 set_routing_layers -signal met1-met5 -clock met1-met5
 global_placement -density 0.3
 detailed_placement
+filler_placement {sky130_fd_sc_hd__fill_1 sky130_fd_sc_hd__fill_2 sky130_fd_sc_hd__fill_4 sky130_fd_sc_hd__fill_8}
+global_connect
 check_placement -verbose
 global_route
 detailed_route -output_drc drc.rpt -output_maze maze.log -verbose 1

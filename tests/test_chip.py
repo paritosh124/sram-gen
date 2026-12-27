@@ -61,7 +61,8 @@ def test_a_chip_around_the_memory_is_clean(rows, cols, tmp_path):
     (tmp_path / "chip.tcl").write_text(script)
     out = run_tool(["openroad", "-exit", "chip.tcl"], tmp_path, timeout=3000)
     assert out.count("are connected.") == 2  # both supplies, down to the straps of the memory
-    assert "Found 0 net violations" in out and "Found 0 pin violations" in out  # antennas
+    antennas = (tmp_path / "antenna.rpt").read_text()
+    assert "Found 0 net violations" in out and "Found 0 pin violations" in out, antennas[-3000:]
     assert not (tmp_path / "drc.rpt").read_text().strip()
 
     (tmp_path / "merge.py").write_text(MERGE.format(library=TECH.pdk_path(LIBRARY), map=TECH.pdk_path("libs.tech/klayout/tech/sky130A.map"),
