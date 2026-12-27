@@ -1,12 +1,13 @@
 """The files for a chip, used as a chip would: OpenROAD places and routes a flip-flop at every pin and a power grid, and
 the result with the real layouts passes the rule decks."""
-import os
+import re
 from pathlib import Path
 
+import gdstk
 import pytest
 
 from sramgen.lef import write_lef
-from sramgen.verify import run_antenna, run_drc
+from sramgen.verify import run_antenna, run_drc, run_lvs
 from sramgen.verify.common import run_tool
 from sramgen.verify.lvs import extract
 from test_export import exported
@@ -49,9 +50,29 @@ def netlist(macro) -> str:
         "endmodule", ""])
 
 
+PORTS = ["clk", "si", "so", "VDD", "VSS"]
+VIA4 = dict(layer=71, datatype=44)
+
+
+def schematic(connections: str, library: str) -> str:
+    """What was routed, as a netlist with the circuits in `library`. Cells without a transistor or diode are left out."""
+    circuits = {name: (ports.split(), body) for name, ports, body in
+                re.findall(r"^\.subckt (\S+) (.*?)\n(.*?)^\.ends", re.sub(r"\n\+", " ", library), re.M | re.S | re.I)}
+    cells, nets = {}, {port: port for port in PORTS}
+    for line in connections.replace("\\", "").splitlines():
+        inst, master, pin, net = line.split()
+        cells.setdefault((inst, master), {})[pin] = f"open{len(cells)}{pin}" if net == "-" else nets.setdefault(net, f"n{len(nets)}")
+    lines = [f".subckt chip {' '.join(PORTS)}"]
+    for i, ((_, master), pins) in enumerate(cells.items()):
+        ports, body = circuits[master]
+        if re.search(r"^[xmd]", body, re.M | re.I):
+            lines.append(f"X{i} {' '.join(pins[port] for port in ports)} {master}")
+    return "\n".join([library, *lines, ".ends", ""])
+
+
 @pytest.mark.parametrize("rows,cols", [(16, 8), (64, 128)], ids=["16x8", "64x128"])
 def test_a_chip_around_the_memory_is_clean(rows, cols, tmp_path):
-    macro, layout, *_ = exported(tmp_path, rows, cols)
+    macro, layout, spice, *_ = exported(tmp_path, rows, cols)
     write_lef(TECH, macro, extract(layout, macro.name, TECH, tmp_path / "x").read_text(), tmp_path / "memory.lef")
     (tmp_path / "chip.v").write_text(netlist(macro))
     width, height = macro.size
@@ -74,3 +95,16 @@ def test_a_chip_around_the_memory_is_clean(rows, cols, tmp_path):
         print(number, len(found), sorted({(v.rule, v.cell) for v in ours}))
         assert not ours, ours[:5]
     assert run_antenna(tmp_path / "merged.gds", "chip", TECH, tmp_path / "antenna") == []
+
+    # Every strap of the memory has a via to the grid of the chip: they are one pin in the LEF, but each has to carry its part
+    (chip,) = [cell for cell in gdstk.read_gds(tmp_path / "merged.gds").cells if cell.name == "chip"]
+    vias = [via.bounding_box() for via in chip.get_polygons(**VIA4)]
+    for net in ("vdd", "gnd"):
+        for x0, y0, x1, y1 in macro.pins[net]:
+            assert any(x0 + 40.02 < a[0] and b[0] < x1 + 40.02 and y0 + 100.3 < a[1] and b[1] < y1 + 100.3 for a, b in vias), (net, x0, y0)
+
+    # The layout, with the wires that the router drew over and beside the memory, is the netlist
+    library = TECH.pdk_path(f"{LIBRARY}/spice/sky130_fd_sc_hd.spice").read_text() + "\n" + spice.read_text()
+    (tmp_path / "chip.spice").write_text(schematic((tmp_path / "connections.txt").read_text(), library))
+    result = run_lvs(tmp_path / "merged.gds", "chip", tmp_path / "chip.spice", TECH, tmp_path / "lvs")
+    assert result.match, result.log.read_text()[-3000:]

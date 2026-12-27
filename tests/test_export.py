@@ -36,7 +36,7 @@ def test_pin_areas_count_gates_and_diffusion():
 def exported(folder, rows, cols):
     gds, spice, made = build(folder, rows, cols)
     macro = export_layout(TECH, gds, made, folder / "chip.gds")
-    export_netlist(spice, made.name, folder / "chip.spice")
+    export_netlist(TECH, spice, made.name, folder / "chip.spice")
     return macro, folder / "chip.gds", folder / "chip.spice", gds, made
 
 
@@ -72,6 +72,21 @@ def test_the_exported_layout_matches_the_exported_netlist(rows, cols, tmp_path):
     macro, chip, spice, *_ = exported(tmp_path, rows, cols)
     assert f".subckt {macro.name} clk csb web a[0] a[1]" in spice.read_text()
     assert run_lvs(chip, macro.name, spice, TECH, tmp_path / "lvs").match
+
+
+def test_two_sizes_in_one_chip_share_only_cells_of_the_foundry(tmp_path):
+    """A chip merges layouts by the names of their cells, and netlists too."""
+    names = []
+    for rows, cols in ((16, 8), (32, 16)):
+        folder = tmp_path / f"{rows}x{cols}"
+        folder.mkdir()
+        macro, chip, spice, *_ = exported(folder, rows, cols)
+        cells = {cell.name for cell in gdstk.read_gds(chip).cells}
+        circuits = re.findall(r"^\.subckt (\S+)", spice.read_text(), re.M)
+        assert macro.name in cells and macro.name in circuits and len(circuits) == len(set(circuits))
+        names.append((cells, set(circuits)))
+    for one, other in zip(*names):
+        assert one & other and all(name.startswith("sky130_fd_") for name in one & other), one & other
 
 
 def read_lef(text: str) -> tuple:
@@ -121,9 +136,9 @@ def test_lef_tells_the_metal_that_the_pins_have_inside(rows, cols, tmp_path):
     macro, chip, *_ = exported(tmp_path, rows, cols)
     write_lef(TECH, macro, extract(chip, macro.name, TECH, tmp_path / "x").read_text(), tmp_path / "ours.lef")
     metal = gdstk.boolean(shapes(chip, macro.name, "wire4"), [], "or")
-    inputs = {name: pin for name, pin in read_lef((tmp_path / "ours.lef").read_text())[0].items() if "ANTENNAGATEAREA" in pin}
-    assert len(inputs) == 3 + (4 * rows).bit_length() - 1 + cols // 4
-    for name, pin in inputs.items():
+    signals = {name: pin for name, pin in read_lef((tmp_path / "ours.lef").read_text())[0].items() if name not in ("vdd", "gnd")}
+    assert len(signals) == 3 + (4 * rows).bit_length() - 1 + 2 * (cols // 4)
+    for name, pin in signals.items():
         ((x0, y0, x1, y1),) = pin["boxes"]
         (wire,) = [p for p in metal if p.contain(((x0 + x1) / 2, (y0 + y1) / 2))]
         side = wire.perimeter() * 0.8  # its thickness in the technology LEF

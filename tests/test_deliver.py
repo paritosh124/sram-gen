@@ -55,6 +55,15 @@ exit
     assert not out.split("slack ")[1].split("end")[0].split()[1:], out  # no violators
 
 
+def test_a_folder_of_the_user_stays(tmp_path):
+    kept = tmp_path / "work" / "notes.txt"
+    kept.parent.mkdir()
+    kept.write_text("mine")
+    names = deliver(TECH, CELL, FLOP, 16, 8, None, tmp_path)
+    assert len(names) == 4 and sorted(path.name for path in tmp_path.iterdir()) == sorted([*names, "work"])
+    assert kept.read_text() == "mine"
+
+
 def test_measurements_of_another_memory_are_refused(tmp_path, capsys):
     folder = tmp_path / "measured"
     folder.mkdir()

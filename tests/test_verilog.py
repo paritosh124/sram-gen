@@ -124,6 +124,58 @@ def test_what_is_not_allowed_gives_unknown_data(tmp_path):
     assert shown(tmp_path, 16, 2, [w(1, 2), r(1), ("maybe", 1, 1), r(1)]) == [None, 2, 2, None]
 
 
+CLOCKS = """
+module bench;
+    reg clk = 0, csb = 1, web = 1;
+    reg [5:0] a = 0;
+    reg [1:0] din = 0, seen;
+    wire [1:0] dout;
+    {name} memory (.clk(clk), .csb(csb), .web(web), .a(a), .din(din), .dout(dout){power});
+    always @(posedge clk) seen <= dout;  // a flip-flop of the chip on the same clock
+    initial begin
+        csb = 0; web = 0; a = 1; din = 1; #5 clk = 1; #5 clk = 0;
+        a = 2; din = 2; #5 clk = 1; #5 clk = 0;
+        web = 1; a = 1; #5 clk = 1; #5 clk = 0;
+        a = 2; #5 clk = 1; #1 $display("after %b %b", seen, dout); #4 clk = 0; #1 $display("low %b %b", seen, dout); #4
+        {more}
+        $finish;
+    end
+endmodule
+"""
+
+
+def clocked(folder, more="", change=(), power="") -> list:
+    return [line.split() for line in simulate(folder, CLOCKS.format(name=model(folder, 16, 2, change), more=more, power=power)).splitlines()
+            if line.split()[0] in ("after", "low", "then")]
+
+
+def test_the_output_changes_just_after_the_rising_edge(tmp_path):
+    right = [["after", "01", "10"], ["low", "01", "10"]]
+    assert clocked(tmp_path) == right
+    assert clocked(tmp_path, change=("@(posedge clk) begin", "@(negedge clk) begin")) != right
+
+
+def test_an_unknown_clock_is_no_good_edge(tmp_path):
+    show = '$display("then %b", dout);'
+    read = f"web = 1; #5 clk = 1; #1 {show} #4 clk = 0;"
+    # A write whose clock becomes unknown on its way up may be a write, twice, or none
+    assert clocked(tmp_path, f"web = 0; din = 1; #5 clk = 1'bx; #1 clk = 1; #4 clk = 0; {read}")[2:] == [["then", "xx"]]
+    # One that stays high but is unknown for a while may have had a second edge
+    assert clocked(tmp_path, f"#5 clk = 1; #1 web = 0; din = 1; clk = 1'bx; #1 clk = 1; #4 clk = 0; {read}")[2:] == [["then", "xx"]]
+    # Unknown on its way down is no edge
+    assert clocked(tmp_path, f"web = 0; din = 1; #5 clk = 1; #4 clk = 1'bx; #1 clk = 0; {read}")[2:] == [["then", "01"]]
+
+
+def test_without_supplies_there_is_no_access(tmp_path):
+    (tmp_path / "bad").mkdir()
+    more = '#5 clk = 1; #1 $display("then %b", dout);'
+    for folder, vdd, seen in ((tmp_path, "1'b1", "10"), (tmp_path / "bad", "1'bz", "xx")):
+        name = model(folder, 16, 2)
+        (folder / "model.v").write_text("`define USE_POWER_PINS\n" + (folder / "model.v").read_text())
+        bench = CLOCKS.format(name=name, more=more, power=f", .vdd({vdd}), .gnd(1'b0)")
+        assert f"then {seen}" in simulate(folder, bench)
+
+
 @SIZES
 def test_model_has_no_lint(rows, words, tmp_path):
     name = model(tmp_path, rows, words)

@@ -41,3 +41,13 @@ check_antennas -report_file antenna.rpt
 check_power_grid -net VDD
 check_power_grid -net VSS
 write_def routed.def
+# Every connection, for the comparison with the merged layout
+set out [open connections.txt w]
+foreach inst [[ord::get_db_block] getInsts] {
+  foreach pin [$inst getITerms] {
+    set net [$pin getNet]
+    set net [expr {$net eq "NULL" ? "-" : [$net getName]}]
+    puts $out "[$inst getName] [[$inst getMaster] getName] [[$pin getMTerm] getName] $net"
+  }
+}
+close $out
