@@ -40,6 +40,9 @@ layers:
   wire4_pin: [71, 16]
   wire4_label: [71, 5]
   deep_well: [64, 18]
+  outline: [235, 4]       # prBoundary
+
+lef_layers: {local: li1, wire1: met1, wire2: met2, wire3: met3, wire4: met4}   # names of the conductors in the technology LEF
 
 # Distances in micrometres, from the SkyWater periphery rules; the rule is named behind each. `x_y` is how far x reaches
 # beyond y, and `_end` the larger value that one of two adjacent sides needs.
@@ -102,6 +105,7 @@ rules:
   wire4_via3: 0.065               # m4.3
   wire4_via3_end: 0.065           # m4.3
   wire4_space: 0.3                # m4.2
+  wire4_wide_space: 0.4           # m4.5ab, beside a wire wider than 3 um
   via4_size: 0.8                  # via4.1, for the grid of the chip above the macro
   wire4_via4: 0.19                # via4.4
   route_width: 0.33               # chosen, not a rule: wires of the router, wide enough for the vias at both ends

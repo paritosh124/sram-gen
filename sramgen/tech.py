@@ -28,6 +28,7 @@ class Tech:
     klayout_layers: str
     devices: dict  # n and p -> transistor model
     layers: dict  # name -> layer, datatype
+    lef_layers: dict  # conductor -> its name in the technology LEF
     rules: dict  # name -> micrometres
     sizes: dict  # transistor of a periphery circuit -> width, number in parallel, optional length
 

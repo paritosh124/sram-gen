@@ -16,6 +16,17 @@ FEED = 0.001  # ohm, from the chip to a strap
 RAMP = 5  # ns for the supply to rise
 
 
+def ramps(net: str, changes: list, vdd: float) -> str:
+    """A source with `changes` (time at which half the supply is crossed, bit, transition time). The first is the state at 0."""
+    points, last = [f"0 {vdd * changes[0][1]:g}"], changes[0][1]
+    for at, bit, slew in changes[1:]:
+        if bit != last:
+            half = slew / 0.6 / 2
+            points += [f"{at - half:.5g}n {vdd * last:g}", f"{at + half:.5g}n {vdd * bit:g}"]
+            last = bit
+    return f"v{net} {net} 0 pwl({' '.join(points)})"
+
+
 def expected_reads(operations: list) -> list:
     """What `dout` shows at the end of each cycle: None until the first read."""
     memory, shown, out = {}, None, []
@@ -29,11 +40,13 @@ def expected_reads(operations: list) -> list:
 
 
 def operate_macro(t, gds, made, operations: list, period: float, workdir, corner, temp, vdd, setup: float = 1.0,
-                  hold: float = 0.5, resistance: bool = False, limit: int = 900) -> dict:
+                  hold: float = 0.5, resistance: bool = False, limit: int = 900, high: float = None, slew: float = None) -> dict:
     """`made` is what build_macro returned. Run ("write", address, word), ("read", address, None) and ("idle", None, None), one in each clock cycle.
 
     Every input has its value only from `setup` before the rising clock edge until `hold` after it, and the opposite one
-    at all other times. Times are in ns. Returns
+    at all other times. The clock is high for `high`, or half of the period. Times are in ns. With `slew`, all inputs and the
+    clock change in that time from 20 % to 80 % of the supply, and all times count from half the supply; without it they
+    change in 0.1 ns, and times count from the start of the clock edge and to the end of an input's change. Returns
     held: the bits of `dout` in every cycle, None for one that is not at one level for long enough. In the cycle of a read
     it has to be right before the next clock edge, in every other cycle all the time.
     delay: the longest time from the clock edge of a read until every bit of `dout` is right and stays so.
@@ -49,13 +62,20 @@ def operate_macro(t, gds, made, operations: list, period: float, workdir, corner
     words = sum(port.startswith("dout_") for port in ports)
     edges = [RAMP + period * (i + 1) for i in range(len(operations))]
     end = edges[-1] + period
+    high = high or period / 2
+    clock = f"vclk clk 0 {_pwl([(e, e + high) for e in edges], vdd)}" if slew is None else \
+        ramps("clk", [(0, 0, 0), *((at, bit, slew) for e in edges for at, bit in ((e, 1), (e + high, 0)))], vdd)
     # The default solver gives the same and takes twice as long, or more than four times with wire resistance
     lines = ["macro", ".options klu", f'.lib "{t.pdk_path(t.model_lib)}" {corner}',
              f'.include "{netlist}"', f".temp {temp}",
-             f"vdd vdd 0 pwl(0 0 {RAMP}n {vdd})", f"vclk clk 0 {_pwl([(e, e + period / 2) for e in edges], vdd)}",
+             f"vdd vdd 0 pwl(0 0 {RAMP}n {vdd})", clock,
              *(f"cout{i} dout_{i} 0 {OUT_LOAD_FF}f" for i in range(words)), f"xmacro {' '.join(ports)} {top}"]
 
     def drive(net, bits):
+        if slew is not None:
+            changes = [(at, value, slew) for edge, bit in zip(edges, bits) for at, value in ((edge - setup, bit), (edge + hold, 1 - bit))]
+            lines.append(ramps(net, [(0, 0, 0), *changes], vdd))
+            return
         changes = [(0, 0)]
         for edge, bit in zip(edges, bits):
             changes += [(edge - setup - 0.1, bit), (edge + hold, 1 - bit)]

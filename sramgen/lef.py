@@ -1,0 +1,76 @@
+"""The abstract of a macro for place and route: size, pins, antenna areas, and what the router has to stay out of."""
+from collections import defaultdict
+
+DIRECTIONS = {"dout": "OUTPUT", "vdd": "INOUT", "gnd": "INOUT"}  # everything else is an input
+USES = {"clk": "CLOCK", "vdd": "POWER", "gnd": "GROUND"}
+
+
+def pin_areas(netlist: str, pins: list) -> tuple:
+    """Gate area and diffusion area in square micrometres on each of `pins`, from an extracted netlist."""
+    gates, diffusion = defaultdict(float), defaultdict(float)
+    wanted = {pin.lower(): pin for pin in pins}
+    for line in netlist.replace("\n+", " ").splitlines():
+        words = line.split()
+        if words and words[0][0] in "xX" and len(words) > 6:
+            size = {key.lower(): float(value) for key, _, value in (word.partition("=") for word in words[6:]) if value}
+            drain, gate, source = (wanted.get(word.lower()) for word in words[1:4])
+            if gate:
+                gates[gate] += size["w"] * size["l"]
+            for pin, area in ((drain, "ad"), (source, "as")):
+                if pin:
+                    diffusion[pin] += size[area]
+    return dict(gates), dict(diffusion)
+
+
+def free_boxes(size: tuple, holes: list) -> list:
+    """Boxes that cover (0, 0, *size) apart from the boxes in `holes`."""
+    width, height = size
+    cuts = sorted({0, height, *(min(max(y, 0), height) for hole in holes for y in (hole[1], hole[3]))})
+    out, last = [], {}  # last: (x0, x1) -> its box in the strip just below
+    for low, high in zip(cuts, cuts[1:]):
+        x, spans = 0, []
+        for a, b in sorted((h[0], h[2]) for h in holes if h[1] < high and h[3] > low):
+            if a > x:
+                spans.append((x, a))
+            x = max(x, b)
+        if x < width:
+            spans.append((x, width))
+        current = {}
+        for span in spans:
+            box = last.get(span)
+            if box is None:
+                box = [span[0], low, span[1], high]
+                out.append(box)
+            box[3] = high
+            current[span] = box
+        last = current
+    return [tuple(box) for box in out]
+
+
+def write_lef(t, macro, netlist: str, path) -> None:
+    """`macro` is an Exported layout and `netlist` what was extracted from it. The outline has to stay clear of other deep
+    n-wells: see the README."""
+    gates, diffusion = pin_areas(netlist, list(macro.pins))
+    number = lambda v: f"{v:.3f}".rstrip("0").rstrip(".")
+    rect = lambda box: f"RECT {' '.join(number(v) for v in box)} ;"
+    top = t.lef_layers["wire4"]
+    lines = ["VERSION 5.7 ;", 'BUSBITCHARS "[]" ;', 'DIVIDERCHAR "/" ;', f"MACRO {macro.name}", "  CLASS BLOCK ;",
+             f"  FOREIGN {macro.name} 0 0 ;", "  ORIGIN 0 0 ;", f"  SIZE {number(macro.size[0])} BY {number(macro.size[1])} ;",
+             "  SYMMETRY X Y ;"]
+    for pin, boxes in macro.pins.items():
+        bus = pin.partition("[")[0]
+        lines += [f"  PIN {pin}", f"    DIRECTION {DIRECTIONS.get(bus, 'INPUT')} ;", f"    USE {USES.get(bus, 'SIGNAL')} ;"]
+        if bus not in ("vdd", "gnd"):
+            area, key = (diffusion, "ANTENNADIFFAREA") if bus == "dout" else (gates, "ANTENNAGATEAREA")
+            if not area.get(pin):
+                raise ValueError(f"no transistor on the pin {pin}")
+            lines.append(f"    {key} {area[pin]:.4f} ;")
+        lines += ["    PORT", f"      LAYER {top} ;", *(f"        {rect(box)}" for box in boxes), "    END", f"  END {pin}"]
+    space = t.rules["wire4_wide_space"]
+    holes = [(a - space, b - space, c + space, d + space) for boxes in macro.pins.values() for a, b, c, d in boxes]
+    lines.append("  OBS")
+    for name, layer in t.lef_layers.items():
+        lines.append(f"    LAYER {layer} ;")
+        lines += [f"      {rect(box)}" for box in free_boxes(macro.size, holes if layer == top else [])]
+    lines += ["  END", f"END {macro.name}", "END LIBRARY", ""]
+    path.write_text("\n".join(lines))
