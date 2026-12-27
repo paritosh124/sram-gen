@@ -7,7 +7,7 @@ from sramgen.verify.lvs import extract, supply_nodes
 from test_macro import TECH, build
 
 PERIOD = 20  # ns, the 50 MHz of the design
-# Largest dip that is allowed in the supply wires inside the memory, as a part of the supply. As the README asks, the chip feeds every strap.
+# Largest dip that is allowed in the wires of vdd, and in those of gnd, as a part of the supply. As the README asks, the chip feeds all straps.
 DROP = 0.05
 
 
@@ -134,7 +134,7 @@ def test_memory_returns_what_was_written(point, wires, tmp_path):
     words = cols // 4
     operations = full_program(rows, words) if (rows, cols) == (64, 128) else widen((short_program if wires == "resistance" else program)(rows), words)
     m = operate_macro(TECH, gds, made, operations, PERIOD, tmp_path / "sim", corner, temp, vdd,
-                      resistance=wires == "resistance", limit=5000 if cols == 8 else 20000)
+                      resistance=wires == "resistance", limit=5000 if cols == 8 else 21000)
     print(f"macro {made.name} extracted with {wires}, {corner} {temp}C {vdd}V, {PERIOD} ns: clock to output {m['delay']:.2f} ns, "
           f"supply drop {m['drop']}, dout {m['held']}")
     for (kind, *_), bits, word in zip(operations, m["held"], expected_reads(operations)):

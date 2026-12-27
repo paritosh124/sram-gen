@@ -17,6 +17,7 @@ class Tech:
     mismatch: str
     nominal: list  # corner, temperature, voltage
     device_prefix: str  # start of the name of every device model
+    core_device_prefix: str  # the same for the models that only bitcells may use
     model_lib: str
     magicrc: str
     netgen_setup: str

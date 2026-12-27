@@ -6,6 +6,7 @@ voltages: [1.62, 1.8, 1.98]
 nominal: [tt, 27, 1.8]
 mismatch: "{corner}_mm"   # name of a corner's model section with random differences between devices
 device_prefix: sky130_fd_pr__
+core_device_prefix: sky130_fd_pr__special_
 model_lib: libs.tech/ngspice/sky130.lib.spice
 magicrc: libs.tech/magic/sky130A.magicrc
 netgen_setup: libs.tech/netgen/sky130A_setup.tcl

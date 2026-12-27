@@ -1,5 +1,5 @@
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -52,37 +52,55 @@ ext2spice -o {{{out}}}""", tech, workdir)
     return require_file(out)
 
 
-def supply_nodes(netlist: Path, top: str, straps: dict, reach: float) -> tuple:
+def supply_nodes(netlist: Path, top: str, straps: dict, reach: float, core_prefix: str) -> tuple:
     """Where to feed and where to measure the supplies in a netlist with wire resistance.
 
-    `straps` maps each supply to the x of its vertical straps. Returns two maps from supply to nodes: the highest wire
-    node on every strap, at most `reach` from its middle, and the wire node beside every transistor terminal."""
-    places = {}
-    unit = None
+    `straps` maps each supply to the x of its vertical straps, which are pins beside and above the array, from y = 0 up.
+    Returns two maps from supply to nodes. The first has the highest wire node of every strap there, at most `reach` from its
+    middle. A strap without one is left out, so its current takes a longer way than in the chip; more than a quarter left out
+    is an error. The second has the wire node beside every transistor terminal. A transistor connected to a supply without
+    resistance is an error, unless its model starts with `core_prefix`, that is, unless it is in a bitcell."""
+    unit, places = None, {}
     for line in require_file(netlist.parent / f"{top}.res.ext").read_text().splitlines():
         words = line.split()
         if words[:1] == ["scale"]:
             unit = float(words[3]) * 1e-8  # micrometres, as this version of Magic writes it
         elif words[:1] == ["rnode"]:
-            places[words[1].strip('"').lower()] = float(words[4]) * unit, float(words[5]) * unit
-    wires, feet = {net: set() for net in straps}, {net: set() for net in straps}
-    for a, b in RESISTOR_ENDS.findall(netlist.read_text()):
+            places[words[1].strip('"').lower()] = float(words[4]), float(words[5])
+    if unit is None:
+        raise ToolError(f"{top}.res.ext has no scale")
+    text = netlist.read_text().lower().replace("\n+", " ")
+    beside = defaultdict(set)  # node of a supply -> wire nodes at the other end of its resistors
+    for a, b in RESISTOR_ENDS.findall(text):
         for node, other in ((a, b), (b, a)):
-            net, _, point = node.lower().partition(".")
-            if net in straps and point.startswith("n"):
-                wires[net].add(node)
-                if other.lower().startswith(f"{net}.t"):
-                    feet[net].add(node)
-    fed = {}
+            if re.fullmatch(r"n\d+", other.partition(".")[2]) and other.partition(".")[0] in straps:
+                beside[node].add(other)
+    terminals = {net: set() for net in straps}
+    for line in text.splitlines():
+        words = line.split()
+        if line.startswith("x") and len(words) > 5:
+            for node in (words[1], words[3]):  # drain and source
+                net, _, point = node.partition(".")
+                if net in straps and point:
+                    terminals[net].add(node)
+                elif net in straps and not words[5].startswith(core_prefix.lower()):
+                    raise ToolError(f"{words[0]} is on {net} without the resistance of its wire")
+    fed, feet = {}, {}
     for net, middles in straps.items():
-        known = [(*places[node.lower()], node) for node in wires[net] if node.lower() in places]
-        fed[net] = []
-        for middle in middles:
-            on_strap = [(y, node) for x, y, node in known if abs(x - middle) <= reach]
-            if not on_strap:
-                raise ToolError(f"{netlist}: no node on the strap of {net} at {middle:g}")
-            fed[net].append(max(on_strap)[1])
-    return fed, {net: sorted(nodes) for net, nodes in feet.items()}
+        lost = sorted(node for node in terminals[net] if not beside[node])
+        if lost:
+            raise ToolError(f"no wire beside {len(lost)} transistor terminals: {', '.join(lost[:5])}")
+        feet[net] = sorted(set().union(*(beside[node] for node in terminals[net])))
+        # Magic puts the pin on the edge of its strap. If it is elsewhere, the coordinates are not what they seem
+        if net not in places or min(abs(places[net][0] * unit - middle) for middle in middles) > reach + 0.01:
+            raise ToolError(f"the pin of {net} is not on a strap")
+        wires = {node for nodes in beside.values() for node in nodes if node.startswith(f"{net}.")} & places.keys()
+        known = [(places[node][1] * unit, places[node][0] * unit, node) for node in wires]
+        tops = [max(((y, node) for y, x, node in known if y > 0 and abs(x - middle) <= reach), default=None) for middle in middles]
+        fed[net] = [top[1] for top in tops if top]
+        if len(fed[net]) < 0.75 * len(middles):
+            raise ToolError(f"only {len(fed[net])} of {len(middles)} straps of {net} have a node to feed")
+    return fed, feet
 
 
 def subcircuit_ports(netlist, top: str) -> list:

@@ -1,4 +1,4 @@
-"""The complete memory: small, with the full number of rows, and with more columns."""
+"""The complete memory: small, with the full number of rows, with more columns, and at full size."""
 import re
 from collections import Counter, defaultdict
 from math import floor
