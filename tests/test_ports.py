@@ -8,7 +8,7 @@ import pytest
 from sramgen.characterize import input_wires
 from sramgen.characterize_macro import expected_reads, operate_macro, ramps
 from sramgen.characterize_ports import (LOADS_PF, SLEWS, area, crossing, first_that_holds, measure_access, measure_constraints,
-                                        program, wire_delays)
+                                        program, setup_room, wire_delays)
 from sramgen.flop import build_flops
 from sramgen.verify import ToolError
 from test_macro import CELL, FLOP, TECH, build
@@ -16,6 +16,13 @@ from test_macro import CELL, FLOP, TECH, build
 
 def test_ramps_cross_half_the_supply_on_time():
     assert ramps("x", [(0, 0, 0), (5, 1, 0.6), (6, 1, 0.6), (7, 0, 0.06)], 1.8) == "vx x 0 pwl(0 0 4.5n 0 5.5n 1.8 6.95n 1.8 7.05n 0)"
+
+
+def test_a_pulse_shorter_than_its_edges_does_not_reach_the_supply():
+    """The two edges meet where their lines cross; time never runs backwards."""
+    assert ramps("x", [(0, 0, 0), (5, 1, 0.6), (5.4, 0, 0.6), (9, 1, 0.6)], 1.0) == "vx x 0 pwl(0 0 4.5n 0 5.2n 0.7 5.9n 0 8.5n 0 9.5n 1)"
+    with pytest.raises(ValueError, match="x: changes back before"):
+        ramps("x", [(0, 0, 0), (5, 1, 0.6), (4.9, 0, 0.6)], 1.0)
 
 
 def test_crossing_is_the_last_one_and_has_to_stay():
@@ -72,15 +79,20 @@ def library_tables(corner: str, kind: str) -> dict:
 @pytest.mark.parametrize("point,corner", [(("tt", 25, 1.8), "tt_025C_1v80"), (("ss", -40, 1.6), "ss_n40C_1v60"), (("ff", -40, 1.95), "ff_n40C_1v95")],
                          ids=["tt", "ss", "ff"])
 def test_setup_and_hold_agree_with_the_library_of_the_foundry(point, corner, tmp_path):
-    """Ours are measured on the flip-flop with its wires, for a smaller loss of speed, and rounded up to the next 20 ps."""
+    """Ours are measured on the flip-flop with its wires, for a smaller loss of speed, and rounded up to the next 20 ps. The
+    library has each limit alone, with all the time on the other side. Our setup is longer by `setup_room`, and our hold
+    belongs to an input that has come just that long before."""
     row = build_flops(FLOP, TECH, 1, FLOP.width + FLOP.tap_width, tmp_path / "flop.gds")
     m = measure_constraints(TECH, tmp_path / "flop.gds", row.name, tmp_path / "sim", *point)
+    wrong = []
     for kind in ("setup", "hold"):
         for way, (clocks, inputs, values) in library_tables(corner, kind).items():
             for clock, found in zip(SLEWS, m[f"{kind}_{way}"]):
                 theirs = [np.interp(slew, inputs, [np.interp(clock, clocks, column) for column in values.T]) for slew in SLEWS]
                 print(corner, kind, way, clock, "ours", found, "library", np.round(theirs, 3))
-                assert all(b - 0.06 < a < b + 0.12 for a, b in zip(found, theirs))
+                room = [setup_room(slew) if kind == "setup" else 0 for slew in SLEWS]
+                wrong += [(kind, way, clock, a, b) for a, b, c in zip(found, theirs, room) if not b - 0.06 < a - c < b + 0.12]
+    assert not wrong
 
 
 def test_pins_of_a_small_memory(tmp_path):

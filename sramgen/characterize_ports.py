@@ -4,6 +4,8 @@ The memory is extracted with capacitance and without wire resistance, because wi
 resistance adds is measured on smaller memories: see liberty.py. Times are in ns, and a transition time goes from 20 % to
 80 % of the supply, as in the foundry's libraries.
 """
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 
 from .characterize_macro import OUT_LOAD_FF, RAMP, ramps
@@ -131,41 +133,62 @@ def first_that_holds(offsets: list, delays: list) -> float:
     return offsets[first]
 
 
+def setup_room(slew: float) -> float:
+    """What the setup time in the files is longer than the shortest one, for an input with this transition time. An input
+    that comes as late as it can and also leaves as early as it can has to stay long enough for the flip-flop: half of its
+    edge and a little more. A longer setup time costs a chip less than a longer hold time."""
+    return 0.1 + slew / 2
+
+
 def measure_constraints(t, gds, top: str, workdir, corner, temp, vdd, slews=SLEWS, offsets=OFFSETS) -> dict:
     """Setup and hold of the input flip-flop in `gds`, a row of one, extracted with capacitance. Returns
     {setup or hold}_{rise or fall}: [transition of the clock][transition of the input]. Rise means that the input is high at
-    the clock edge for setup, and that it rises after the edge for hold."""
+    the clock edge for setup, and that it rises after the edge for hold.
+
+    Setup is measured with an input that stays, and then gets `setup_room`. Hold is measured with an input that comes just
+    that setup time before the clock edge, so that both limits hold together."""
     workdir = make_dir(workdir)
     netlist = extract(gds, top, t, workdir, capacitance=True)
     ports = subcircuit_ports(netlist, top)
     first, edge, end = 4, 12, 17
-    out = {f"{kind}_{way}": [[0.0] * len(slews) for _ in slews] for kind in ("setup", "hold") for way in ("rise", "fall")}
-    for k, clock_slew in enumerate(slews):
+
+    def delays(name, clock_slew, bit, steps) -> list:
+        """One flip-flop for each of the inputs `steps`: its delay, or None if it does not take `bit` at the second clock
+        edge. The first edge takes the opposite one."""
         lines = ["constraints", ".options klu", f'.lib "{t.pdk_path(t.model_lib)}" {corner}', f'.include "{netlist}"', f".temp {temp}",
                  f"vdd vdd 0 {vdd}", ramps("clk", [(0, 0, 0), (first, 1, clock_slew), (first + 3, 0, clock_slew), (edge, 1, clock_slew)], vdd)]
-        cases = [(kind, bit, j, i) for kind in ("setup", "hold") for bit in (0, 1) for j in range(len(slews)) for i in range(len(offsets))]
-        for n, (kind, bit, j, i) in enumerate(cases):
-            # `bit` is what the second clock edge has to take; the first one takes the opposite
-            steps = [(0, 1 - bit, 0), (edge - offsets[i], bit, slews[j])] if kind == "setup" else \
-                [(0, 1 - bit, 0), (first + 3, bit, slews[j]), (edge + offsets[i], 1 - bit, slews[j])]
+        for n, changes in enumerate(steps):
             nets = {"clk": "clk", "d_0": f"d{n}", "q_0": f"q{n}", "vdd": "vdd", "gnd": "0"}
-            lines += [ramps(f"d{n}", steps, vdd), f"cq{n} q{n} 0 {OUT_LOAD_FF}f", f"xf{n} {' '.join(nets[port] for port in ports)} {top}"]
-        waves = [f"v(q{n})" for n in range(len(cases))]
-        lines += [f".save {' '.join(waves)}", f".meas tran last find v(q0) at={end - 0.5:g}n", f".tran 10p {end}n", ".end"]
-        run_sim("\n".join(lines) + "\n", workdir / str(k), waves, 3000)
-        table = np.loadtxt(workdir / str(k) / "waves.txt")
-        time, delays = table[:, 0] * 1e9, {}
-        late = time > edge - 1
-        for n, (kind, bit, j, i) in enumerate(cases):
-            wave = table[late, 1 + n]
-            right = wave[0] < 0.1 * vdd if bit else wave[0] > 0.9 * vdd  # the first clock edge did its part
-            if not right:
+            lines += [ramps(f"d{n}", [(0, 1 - bit, 0), *changes], vdd), f"cq{n} q{n} 0 {OUT_LOAD_FF}f",
+                      f"xf{n} {' '.join(nets[port] for port in ports)} {top}"]
+        waves = [f"v(q{n})" for n in range(len(steps))]
+        lines += [f".save {' '.join(waves)}", f".meas tran last find v(q0) at={end - 0.5:g}n", f".tran 10p {end}n {edge - 1}n", ".end"]
+        run_sim("\n".join(lines) + "\n", workdir / name, waves, 3000)
+        table = np.loadtxt(workdir / name / "waves.txt")
+        time, out = table[:, 0] * 1e9, []
+        for wave in table[:, 1:].T:
+            if not (wave[0] < 0.1 * vdd if bit else wave[0] > 0.9 * vdd):
                 raise ToolError("the flip-flop does not take the first bit")
             taken = wave[-1] > 0.9 * vdd if bit else wave[-1] < 0.1 * vdd
-            delays.setdefault((kind, bit, j), []).append(crossing(time[late], wave, vdd / 2, bool(bit)) - edge if taken else None)
-        for (kind, bit, j), found in delays.items():
-            way = "rise" if bit == (kind == "setup") else "fall"
-            out[f"{kind}_{way}"][k][j] = first_that_holds(offsets, found)
+            out.append(crossing(time, wave, vdd / 2, bool(bit)) - edge if taken else None)
+        return out
+
+    def limits(case) -> tuple:
+        k, j, bit = case
+        name, slew = f"{k}{j}{bit}", slews[j]
+        found = delays(f"setup{name}", slews[k], bit, [[(edge - offset, bit, slew)] for offset in offsets])
+        setup = round(first_that_holds(offsets, found) + setup_room(slew), 3)
+        # An input that would leave before it has come does not come at all
+        found = delays(f"hold{name}", slews[k], bit, [[(edge - setup, bit, slew), (edge + offset, 1 - bit, slew)] if offset > -setup else []
+                                                      for offset in offsets])
+        return setup, first_that_holds(offsets, found)
+
+    out = {f"{kind}_{way}": [[0.0] * len(slews) for _ in slews] for kind in ("setup", "hold") for way in ("rise", "fall")}
+    cases = [(k, j, bit) for k in range(len(slews)) for j in range(len(slews)) for bit in (0, 1)]
+    with ThreadPoolExecutor(4) as pool:
+        for (k, j, bit), (setup, hold) in zip(cases, pool.map(limits, cases)):
+            out[f"setup_{'rise' if bit else 'fall'}"][k][j] = setup
+            out[f"hold_{'fall' if bit else 'rise'}"][k][j] = hold
     return out
 
 

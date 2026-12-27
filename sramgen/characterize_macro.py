@@ -17,14 +17,24 @@ RAMP = 5  # ns for the supply to rise
 
 
 def ramps(net: str, changes: list, vdd: float) -> str:
-    """A source with `changes` (time at which half the supply is crossed, bit, transition time). The first is the state at 0."""
-    points, last = [f"0 {vdd * changes[0][1]:g}"], changes[0][1]
+    """A source with `changes` (time at which half the supply is crossed, bit, transition time). The first is the state at 0.
+    An edge that begins before the one before it has ended takes over where the two lines cross."""
+    points, last = [(0, changes[0][1])], changes[0][1]
+    before = None  # time and half length of the edge before
     for at, bit, slew in changes[1:]:
-        if bit != last:
-            half = slew / 0.6 / 2
-            points += [f"{at - half:.5g}n {vdd * last:g}", f"{at + half:.5g}n {vdd * bit:g}"]
-            last = bit
-    return f"v{net} {net} 0 pwl({' '.join(points)})"
+        if bit == last:
+            continue
+        half = slew / 0.6 / 2
+        if before and at - half < before[0] + before[1]:
+            if at <= before[0]:
+                raise ValueError(f"{net}: changes back before {at} ns, when it is not yet half way")
+            part = (at - before[0]) / (before[1] + half) / 2  # beyond half the supply, where the lines cross
+            points[-1] = before[0] + 2 * before[1] * part, 0.5 + part * (1 if last else -1)
+        else:
+            points.append((at - half, last))
+        points.append((at + half, bit))
+        last, before = bit, (at, half)
+    return f"v{net} {net} 0 pwl({' '.join(f'{round(at, 5):g}n {vdd * level:.5g}' if at else f'0 {vdd * level:g}' for at, level in points)})"
 
 
 def expected_reads(operations: list) -> list:
