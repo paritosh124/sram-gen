@@ -8,6 +8,7 @@ SMALL, HIGH, WIDE = "16x8", "64x8", "16x128"
 # The clock phases that were simulated at full size, as parts of the longest delay from clock to output, and how much longer
 # than those the phases in the Liberty file are
 HIGH_PART, LOW_PART, MARGIN = 1.05, 0.75, 1.1
+HOLD_MARGIN = 0.03  # ns. The hold time was measured in steps of 0.02 ns, and a flip-flop fails at once below it
 
 
 def longest(m: dict, loads: slice = slice(None)) -> float:
@@ -44,7 +45,7 @@ def with_wires(m: dict, wires: dict, point: str) -> dict:
         out[f"delay_{way}"] = [[v + (cost if cost > 0 else share * v) for v in row] for row in m[f"delay_{way}"]]
         out[f"transition_{way}"] = [[v * (1 + share) for v in row] for row in m[f"transition_{way}"]]
         out[f"setup_{way}"] = [[v + wires["input"] for v in row] for row in m[f"setup_{way}"]]
-        out[f"hold_{way}"] = [[v + wires["clock"] for v in row] for row in m[f"hold_{way}"]]
+        out[f"hold_{way}"] = [[v + wires["clock"] + HOLD_MARGIN for v in row] for row in m[f"hold_{way}"]]
     out["high"], out["low"] = (phase * MARGIN * (1 + share) for phase in tried_phases(m))
     return out
 

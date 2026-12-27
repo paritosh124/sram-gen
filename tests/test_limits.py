@@ -16,7 +16,7 @@ MEASURED = sorted((Path(__file__).parent.parent / "macros/sram_256x32/measured")
 @pytest.mark.parametrize("path", MEASURED, ids=[path.stem for path in MEASURED])
 def test_the_full_memory_works_at_its_limits(path, edges, tmp_path):
     """The shortest clock phases, with every input right only from the setup time before the clock edge to the hold time
-    after it. Both without wire resistance, as they were measured; the file then allows for that and a margin."""
+    after it. Both without wire resistance and margins, which the file then adds."""
     m = json.loads(path.read_text())
     k = 0 if edges == "fast" else -1
     high, low = tried_phases(m)

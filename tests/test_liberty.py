@@ -44,7 +44,7 @@ def test_measurements_with_wires():
     share = 0.5 / longest(m, slice(0, 2))
     assert out["transition_rise"][0][3] == pytest.approx(m["transition_rise"][0][3] * (1 + share))
     assert out["setup_rise"][2][1] == pytest.approx(m["setup_rise"][2][1] + 0.01)
-    assert out["hold_rise"][2][1] == pytest.approx(m["hold_rise"][2][1] + 0.02)
+    assert out["hold_rise"][2][1] == pytest.approx(m["hold_rise"][2][1] + 0.02 + 0.03)  # the clock wire and a margin
     high, low = tried_phases(m)
     assert (high, low) == pytest.approx((1.05 * 3.5, 0.75 * 3.5))
     assert (out["high"], out["low"]) == pytest.approx((high * 1.1 * (1 + share), low * 1.1 * (1 + share)))
